@@ -43,7 +43,8 @@ DW.ready.then(async (me) => {
   function pintarClubes() {
     const hay = [...new Set(t.clubes.map((k) => k.programa))], lista = t.clubes.filter((k) => !prog || k.programa === prog).sort((a, b) => a.avance - b.avance);
     view.innerHTML = `<div class="dw-grid dw-grid--kpi mb-3" data-k></div><div data-sol></div>${hay.length > 1 ? `<div class="d-flex flex-wrap gap-2 mb-3">${[['', 'Todos'], ...hay.map((p) => [p, PROG[p] || p])].map(([p, l]) => `<button type="button" class="btn btn-sm rounded-pill ${p === prog ? 'btn-primary' : 'btn-outline-secondary'}" data-prog="${p}">${esc(l)} <span class="opacity-75">${p ? t.clubes.filter((k) => k.programa === p).length : t.clubes.length}</span></button>`).join('')}</div>` : ''}${lista.length ? `<div class="ro-dclubs">${lista.map((k) => { const [col, txt] = semaforo(k.avance); return `<button type="button" class="ro-dclub" data-club="${esc(k.id)}" style="border-top:4px solid ${col}">
-        <div class="d-flex align-items-center gap-2"><span class="ro-av" style="width:40px;height:40px;font-size:15px">${esc(RO.initials(k.nombre))}</span><span class="flex-grow-1 text-truncate"><b>${esc(k.nombre)}</b><span class="d-block small text-body-secondary">${esc(PROG[k.programa] || '')}</span></span><i class="bi bi-chevron-right"></i></div>
+        <img class="ro-dlogo" src="/api/distrito/clubes/${encodeURIComponent(k.id)}/logo" alt="Logo de ${esc(k.nombre)}" loading="lazy">
+        <div class="d-flex align-items-center gap-2"><span class="flex-grow-1 text-truncate"><b>${esc(k.nombre)}</b><span class="d-block small text-body-secondary">${esc(PROG[k.programa] || '')}</span></span><i class="bi bi-chevron-right"></i></div>
         <div class="d-flex align-items-center gap-2 mt-2"><span class="small fw-semibold" style="color:${col}">${txt} · ${k.avance}%</span></div>${C.meter(k.avance, 100)}${k.falta.length ? `<div class="small text-body-secondary mt-1">Le falta: ${esc(k.falta.join(' · '))}</div>` : ''}
         <div class="ro-pstats mt-2"><span><b>${k.socios}</b>socios</span><span><b>${k.asistencia == null ? '—' : `${k.asistencia}%`}</b>asistencia</span><span><b>${C.num(k.beneficiados)}</b>beneficiados</span></div>
         <div class="small mt-2 d-flex justify-content-between"><span>Activados</span><b>${k.activados}/${k.socios}</b></div>${C.meter(k.activados, k.socios)}
@@ -289,6 +290,7 @@ DW.ready.then(async (me) => {
     const hoy = C.todayCo();
     el.querySelector('.modal-content').innerHTML = `<div class="modal-header"><h2 class="modal-title h5">${esc(d.club.nombre)}</h2><span class="badge text-bg-light ms-2">Solo lectura</span>${M ? '<button type="button" class="btn btn-sm btn-outline-danger ms-auto me-2" data-quitar><i class="bi bi-box-arrow-right me-1"></i>Quitar del distrito</button>' : ''}<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
       <div class="modal-body">
+        <img class="ro-dlogo" src="/api/distrito/clubes/${encodeURIComponent(id)}/logo" alt="Logo de ${esc(d.club.nombre)}" style="max-width:520px;margin-inline:auto">
         <div class="d-flex gap-3 flex-wrap small mb-2"><span>Caja menor <b>${C.money(d.saldos.menor)}</b></span><span>Caja mayor <b>${C.money(d.saldos.mayor)}</b></span><span><b>${d.socios.length}</b> socios</span></div>
         <div class="ro-h">Junta</div>${junta.length ? junta.map((s) => `<div class="small py-1 border-bottom"><b>${esc(s.nombre)}</b> · <span style="color:var(--dw-p)">${esc(s.cargo)}</span>${s.activado_at ? ' <i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</div>`).join('') : '<p class="small text-body-secondary">Sin junta registrada.</p>'}
         <div class="ro-h">Socios</div><div class="small">${otros.map((s) => `${esc(s.nombre)}${s.estado === 'aspirante' ? ' (aspirante)' : ''}${s.activado_at ? ' ✓' : ''}`).join(' · ') || '—'}</div>
@@ -590,7 +592,7 @@ DW.ready.then(async (me) => {
   async function cargar() { t = await api(`/api/distrito/tablero${anio ? `?anio=${anio}` : ''}`); anio = t.anio; pintar(); }
 
   document.head.insertAdjacentHTML('beforeend', `<style>.ro-dclubs{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
-    .ro-dclub{text-align:left;padding:16px;border-radius:16px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg);color:inherit}.ro-dclub:hover{border-color:var(--dw-p)}
+    .ro-dclub{text-align:left;padding:16px;border-radius:16px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg);color:inherit}.ro-dlogo{display:block;width:100%;aspect-ratio:1000/440;object-fit:contain;border-radius:12px;margin:0 0 12px;background:#f1eef4}.ro-dclub:hover{border-color:var(--dw-p)}
     .ro-pstats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}.ro-pstats span{display:flex;flex-direction:column;font-size:.72rem;color:var(--bs-secondary-color);background:rgba(var(--dw-p-rgb),.05);border-radius:10px;padding:6px 2px}.ro-pstats b{font-size:1.05rem;color:var(--bs-body-color)}</style>`);
   view.addEventListener('click', (e) => {
     const y = e.target.closest('[data-ay]'); if (y) { anio += Number(y.dataset.ay); return cargar(); }

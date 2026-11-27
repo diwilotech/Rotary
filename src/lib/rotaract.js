@@ -308,17 +308,35 @@ const FONDO = false;
 // Logotipo oficial de Rotaract (public/img/marca/rotaract.svg) con el nombre del club debajo, alineado a la derecha con
 // «Rotaract» en Open Sans Light, igual que el archivo del Brand Center (mismas medidas que public/js/pages/marca-club.js).
 export const nombreDelClub = (n) => String(n || '').replace(/^\s*rotaract\s+/i, '').replace(/^club\s+(de|del|of)?\s*/i, '').trim() || String(n || 'Club');
-export async function logoOficial(c, club) {
-  if (!(await programaDe(c.env, c.businessId)).logo) return `<span class="club">${esc(club)}</span>`;
+// Logotipo oficial (Brand Center) con el nombre del club debajo, alineado a la derecha como pide la guía de Rotaract.
+// color: '#D41367' (arándano, sobre blanco) o '#FFFFFF' (sobre fondo de color). Devuelve { vb, body } o null.
+async function lockupOficial(c, club, color = '#D41367', { izq = false } = {}) {
   let arte = '';
   try { const r = await c.env.ASSETS.fetch(new Request(new URL('/img/marca/rotaract.svg', c.url.origin))); arte = (/<g[\s\S]*<\/g>/.exec(await r.text()) || [''])[0]; } catch (_) { arte = ''; }
-  if (!arte) return `<span class="club">${esc(club)}</span>`;
+  if (!arte) return null;
+  if (color !== '#D41367') arte = arte.replace(/fill="#D41367"/gi, `fill="${color}"`);
   const nombre = nombreDelClub(club), max = 290.77;
   let fs = 48.93, lineas = [nombre];
   const ancho = (t, f) => [...t].reduce((a, ch) => a + (/[mwMW]/.test(ch) ? 0.82 : /[il.,'ı]/.test(ch) ? 0.24 : /[A-Z]/.test(ch) ? 0.62 : ch === ' ' ? 0.26 : 0.52), 0) * f;
-  if (ancho(nombre, fs) > max) { fs = Math.max(30.3, fs * (max / ancho(nombre, fs))); if (ancho(nombre, fs) > max) { const p = nombre.split(/\s+/), mitad = Math.ceil(p.length / 2); lineas = [p.slice(0, mitad).join(' '), p.slice(mitad).join(' ')]; } }
+  if (ancho(nombre, fs) > max) { fs = Math.max(30.3, fs * (max / ancho(nombre, fs))); if (ancho(nombre, fs) > max + 0.5) { const p = nombre.split(/\s+/), mitad = Math.ceil(p.length / 2); lineas = [p.slice(0, mitad).join(' '), p.slice(mitad).join(' ')]; } }
   const alto = 166.8 + (lineas.length - 1) * fs * 1.15 + fs * 0.3;
-  return `<svg class="logo-of" viewBox="8.6 8.7 452.4 ${(alto - 8.7).toFixed(1)}" role="img" aria-label="Rotaract ${esc(nombre)}">${arte}${lineas.map((l, i) => `<text x="299.39" y="${(166.8 + i * fs * 1.15).toFixed(1)}" text-anchor="end" font-family="'Open Sans', Arial, sans-serif" font-weight="300" font-size="${fs.toFixed(1)}" fill="#D41367">${esc(l)}</text>`).join('')}</svg>`;
+  return { nombre, vb: [8.6, 8.7, 452.4, +(alto - 8.7).toFixed(1)],
+    body: `${arte}${lineas.map((l, i) => `<text x="${izq ? 12.5 : 299.39}" y="${(166.8 + i * fs * 1.15).toFixed(1)}" text-anchor="${izq ? 'start' : 'end'}" font-family="'Open Sans', Arial, sans-serif" font-weight="${izq ? 400 : 300}" font-size="${fs.toFixed(1)}" fill="${color}">${esc(l)}</text>`).join('')}` };
+}
+export async function logoOficial(c, club) {
+  if (!(await programaDe(c.env, c.businessId)).logo) return `<span class="club">${esc(club)}</span>`;
+  const l = await lockupOficial(c, club);
+  if (!l) return `<span class="club">${esc(club)}</span>`;
+  return `<svg class="logo-of" viewBox="${l.vb.join(' ')}" role="img" aria-label="Rotaract ${esc(l.nombre)}">${l.body}</svg>`;
+}
+// Logo del club en grande (tarjetas, perfil): el logotipo oficial en blanco sobre degradado arándano → morado, como el de
+// redes sociales de los clubes. Sin logotipo oficial (Rotary, Interact) va el nombre en blanco. SVG completo para servir como imagen.
+export async function logoTarjeta(c, club, { conLogo = true } = {}) {
+  const W = 1000, H = 440, l = conLogo ? await lockupOficial(c, club, '#FFFFFF', { izq: true }) : null;
+  let dentro;
+  if (l) { const w = 780, h = (w * l.vb[3]) / l.vb[2]; dentro = `<svg x="${(W - w) / 2}" y="${((H - h) / 2).toFixed(1)}" width="${w}" height="${h.toFixed(1)}" viewBox="${l.vb.join(' ')}">${l.body}</svg>`; }
+  else dentro = `<text x="${W / 2}" y="${H / 2 + 22}" text-anchor="middle" font-family="'Open Sans', Arial, sans-serif" font-weight="600" font-size="64" fill="#FFFFFF">${esc(nombreDelClub(club))}</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(club)}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E0B55"/><stop offset="1" stop-color="#4F0C6E"/></linearGradient></defs><rect width="${W}" height="${H}" fill="url(#g)"/>${dentro}</svg>`;
 }
 // Plantilla común de los certificados (A4 horizontal), al estilo de los certificados de Rotary pero propia: a la izquierda una
 // franja azul Rotary con un globo de líneas arándano y oro; a la derecha, en blanco, el logotipo oficial con el nombre del club,
