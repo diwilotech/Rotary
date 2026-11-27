@@ -331,10 +331,11 @@ export async function logoOficial(c, club) {
 }
 // Logo del club en grande (tarjetas, perfil): el logotipo oficial en blanco sobre degradado arándano → morado, como el de
 // redes sociales de los clubes. Sin logotipo oficial (Rotary, Interact) va el nombre en blanco. SVG completo para servir como imagen.
-export async function logoTarjeta(c, club, { conLogo = true } = {}) {
-  const W = 1000, H = 440, l = conLogo ? await lockupOficial(c, club, '#FFFFFF', { izq: true }) : null;
+// cuadrado: para foto de perfil o logo del negocio (como el del distrito); der: el nombre alineado a la derecha bajo «Rotaract».
+export async function logoTarjeta(c, club, { conLogo = true, cuadrado = false, der = false } = {}) {
+  const W = 1000, H = cuadrado ? 1000 : 440, l = conLogo ? await lockupOficial(c, club, '#FFFFFF', { izq: !der }) : null;
   let dentro;
-  if (l) { const w = 780, h = (w * l.vb[3]) / l.vb[2]; dentro = `<svg x="${(W - w) / 2}" y="${((H - h) / 2).toFixed(1)}" width="${w}" height="${h.toFixed(1)}" viewBox="${l.vb.join(' ')}">${l.body}</svg>`; }
+  if (l) { const w = cuadrado ? 740 : 780, h = (w * l.vb[3]) / l.vb[2]; dentro = `<svg x="${(W - w) / 2}" y="${((H - h) / 2).toFixed(1)}" width="${w}" height="${h.toFixed(1)}" viewBox="${l.vb.join(' ')}">${l.body}</svg>`; }
   else dentro = `<text x="${W / 2}" y="${H / 2 + 22}" text-anchor="middle" font-family="'Open Sans', Arial, sans-serif" font-weight="600" font-size="64" fill="#FFFFFF">${esc(nombreDelClub(club))}</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(club)}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E0B55"/><stop offset="1" stop-color="#4F0C6E"/></linearGradient></defs><rect width="${W}" height="${H}" fill="url(#g)"/>${dentro}</svg>`;
 }
