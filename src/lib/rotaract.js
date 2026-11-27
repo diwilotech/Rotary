@@ -329,15 +329,13 @@ export async function logoOficial(c, club) {
   if (!l) return `<span class="club">${esc(club)}</span>`;
   return `<svg class="logo-of" viewBox="${l.vb.join(' ')}" role="img" aria-label="Rotaract ${esc(l.nombre)}">${l.body}</svg>`;
 }
-// Logo del club en grande (tarjetas, perfil): el logotipo oficial en blanco sobre degradado arándano → morado, como el de
-// redes sociales de los clubes. Sin logotipo oficial (Rotary, Interact) va el nombre en blanco. SVG completo para servir como imagen.
-// cuadrado: para foto de perfil o logo del negocio (como el del distrito); der: el nombre alineado a la derecha bajo «Rotaract».
-export async function logoTarjeta(c, club, { conLogo = true, cuadrado = false, der = false } = {}) {
-  const W = 1000, H = cuadrado ? 1000 : 440, l = conLogo ? await lockupOficial(c, club, '#FFFFFF', { izq: !der }) : null;
-  let dentro;
-  if (l) { const w = cuadrado ? 740 : 780, h = (w * l.vb[3]) / l.vb[2]; dentro = `<svg x="${(W - w) / 2}" y="${((H - h) / 2).toFixed(1)}" width="${w}" height="${h.toFixed(1)}" viewBox="${l.vb.join(' ')}">${l.body}</svg>`; }
-  else dentro = `<text x="${W / 2}" y="${H / 2 + 22}" text-anchor="middle" font-family="'Open Sans', Arial, sans-serif" font-weight="600" font-size="64" fill="#FFFFFF">${esc(nombreDelClub(club))}</text>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(club)}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E0B55"/><stop offset="1" stop-color="#4F0C6E"/></linearGradient></defs><rect width="${W}" height="${H}" fill="url(#g)"/>${dentro}</svg>`;
+// Marca de cada negocio: el LOGO DE LA APP es el cuadrado que sube el club en Marca (barra, bienvenida; p. ej. la rueda blanca
+// sobre arándano) y el LOGO HORIZONTAL es el logotipo oficial con el nombre debajo, en arándano y sin fondo: va en el distrito
+// (tarjetas de clubes, ficha), en el encabezado de los formatos y en los documentos. Este es el horizontal como SVG completo.
+export async function logoHorizontal(c, nombre) {
+  const l = await lockupOficial(c, nombre);
+  if (!l) return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 120" role="img" aria-label="${esc(nombre)}"><text x="0" y="78" font-family="'Open Sans', Arial, sans-serif" font-weight="600" font-size="56" fill="#17458F">${esc(nombre)}</text></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${l.vb.join(' ')}" role="img" aria-label="Rotaract ${esc(l.nombre)}">${l.body}</svg>`;
 }
 // Plantilla común de los certificados (A4 horizontal), al estilo de los certificados de Rotary pero propia: a la izquierda una
 // franja azul Rotary con un globo de líneas arándano y oro; a la derecha, en blanco, el logotipo oficial con el nombre del club,

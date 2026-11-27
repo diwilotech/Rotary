@@ -11,7 +11,7 @@
 import { json, readJson, HttpError } from '../lib/http.js';
 import { all, one, cast } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
-import { distritoDe, conSigla, PROGRAMAS, EN_DISTRITO, enDistrito } from '../lib/rotaract.js';
+import { distritoDe, conSigla, PROGRAMAS, EN_DISTRITO, enDistrito, logoHorizontal } from '../lib/rotaract.js';
 import { distritoOError } from './distrito.js';
 
 const MOD = 'impacto';
@@ -243,10 +243,12 @@ export function routes(r) {
     const [biz, st] = await Promise.all([one(c.env, 'SELECT name FROM businesses WHERE id = ?', c.businessId), distritoId ? one(c.env, 'SELECT logo_key, updated_at FROM business_settings WHERE business_id = ?', distritoId) : null]);
     const P = PROGRAMAS[d.programa] || PROGRAMAS.rotaract;
     return json({ distrito: `Distrito ${d.codigo}`, programa: P.nombre, codigo: d.codigo, club: d.es_distrito ? null : conSigla(biz?.name || '', d.programa),
-      logo: st?.logo_key ? `/api/formatos/logo?v=${encodeURIComponent(st.updated_at || '')}` : null, logo_oficial: P.logo ? '/img/marca/rotaract.svg' : null });
+      // Logo horizontal del distrito (Rotaract + «Distrito 4271»); sin logotipo oficial, el que subió el distrito
+      logo: P.logo ? `/api/formatos/logo?h=${encodeURIComponent(d.codigo)}` : st?.logo_key ? `/api/formatos/logo?v=${encodeURIComponent(st.updated_at || '')}` : null, logo_oficial: P.logo ? '/img/marca/rotaract.svg' : null });
   });
   r.get('/api/formatos/logo', 'tenant', async (c) => {
-    const { distritoId } = await negocioDistrito(c.env, c.businessId);
+    const { d, distritoId } = await negocioDistrito(c.env, c.businessId);
+    if ((PROGRAMAS[d.programa] || PROGRAMAS.rotaract).logo) return new Response(await logoHorizontal(c, `Distrito ${d.codigo}`), { headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } });
     const st = distritoId ? await one(c.env, 'SELECT logo_key FROM business_settings WHERE business_id = ?', distritoId) : null;
     const obj = st?.logo_key && c.env.FILES ? await c.env.FILES.get(st.logo_key) : null;
     if (!obj) throw new HttpError(404, 'Sin logo');

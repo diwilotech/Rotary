@@ -9,7 +9,7 @@ import { json, readJson, HttpError } from '../lib/http.js';
 import { all, one, today, cast } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
 import { cobroCuota, limpiarDescuentos, limpiarPago, pagoPublico, sociosCorte, limpiarCorte } from '../lib/cobros.js';
-import { PAGA_CUOTA, EN_DISTRITO, enDistrito, ORDEN_DIA, ordenDelDia, distritoDe, clubesDelDistrito, anioRotarioDe, mesesDelAnio, obligacionesClub, saldos, cartera, cargoOrden, cargosDe, CARGOS_SUGERIDOS, logoTarjeta, PROGRAMAS } from '../lib/rotaract.js';
+import { PAGA_CUOTA, EN_DISTRITO, enDistrito, ORDEN_DIA, ordenDelDia, distritoDe, clubesDelDistrito, anioRotarioDe, mesesDelAnio, obligacionesClub, saldos, cartera, cargoOrden, cargosDe, CARGOS_SUGERIDOS, logoHorizontal, PROGRAMAS } from '../lib/rotaract.js';
 
 export async function distritoOError(c) {
   const d = await distritoDe(c.env, c.businessId);
@@ -26,16 +26,15 @@ export async function clubDelDistrito(c, id) {
 
 export function routes(r) {
   r.get('/api/distrito', 'tenant', async (c) => json(await distritoDe(c.env, c.businessId)));
-  // Logo de un club del distrito: el que subió el club (Apariencia) o, si no tiene o ?oficial=1, el logotipo oficial en grande
+  // Logo horizontal de un club del distrito (logotipo oficial + nombre, sin fondo). Programas sin logotipo oficial: el que subió el club.
   r.get('/api/distrito/clubes/:id/logo', 'tenant', async (c) => {
-    const { club } = await clubDelDistrito(c, c.params.id);
-    if (!c.url.searchParams.get('oficial')) {
+    const { club } = await clubDelDistrito(c, c.params.id), cab = { 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" };
+    if (!PROGRAMAS[club.programa || 'rotaract']?.logo) {
       const st = await one(c.env, 'SELECT logo_key FROM business_settings WHERE business_id = ?', club.id);
       const obj = st?.logo_key && c.env.FILES ? await c.env.FILES.get(st.logo_key) : null;
-      if (obj) return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType || 'image/png', 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } });
+      if (obj) return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType || 'image/png', ...cab } });
     }
-    const svg = await logoTarjeta(c, String(club.name).replace(/^(RTC|RY|IT)\s+/, ''), { conLogo: !!PROGRAMAS[club.programa || 'rotaract']?.logo });
-    return new Response(svg, { headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } });
+    return new Response(await logoHorizontal(c, String(club.name).replace(/^(RTC|RY|IT)\s+/, '')), { headers: { 'content-type': 'image/svg+xml; charset=utf-8', ...cab } });
   });
 
   r.get('/api/distrito/tablero', 'tenant', async (c) => {
