@@ -95,8 +95,8 @@ DW.ready.then(async (me) => {
 
   /* ---------- Cobros del distrito (cuotas y bonos): tarjeta visual por cobro, todos los clubes y ficha de pago ---------- */
   const pct = (n) => `${n}%`;
-  const chipsDesc = (ds) => [...(ds?.pronto || []).map((x) => `<span class="ro-dchip"><i class="bi bi-lightning-charge"></i>${pct(x.pct)} si paga todo antes del ${C.day(x.hasta)}</span>`),
-    ...(ds?.planes || []).map((x) => `<span class="ro-dchip"><i class="bi bi-calendar3"></i>${x.cuotas} cuotas${x.pct ? ` · ${pct(x.pct)} menos` : ''}</span>`)].join('');
+  const chipsDesc = (ds) => [...(ds?.pronto || []).map((x) => `<span class="ro-dchip"><i class="bi bi-lightning-charge"></i>${pct(x.pct)} si paga todo antes del ${C.day(x.hasta)}${x.primera ? ' (al día en la 1ª cuota)' : ''}</span>`),
+    ...(ds?.planes || []).map((x) => `<span class="ro-dchip"><i class="bi bi-calendar3"></i>${x.cuotas} cuotas${x.fechas ? `: ${x.fechas.map((f) => C.day(f)).join(', ')}` : ''}${x.pct ? ` · ${pct(x.pct)} menos${x.fechas ? ' en cada una a tiempo' : ''}` : ''}</span>`)].join('');
   // Clubes en vertical: cada uno con su valor, lo pagado (barra de color por estado) y cómo lo paga
   const COL = { pagada: '#198754', pendiente: '#e0a800', vencida: '#dc3545' };
   const filaClub = (x, { sub = '', extra = '', boton = '' } = {}) => { const est = x.estado || (x.total && x.pagado >= x.total ? 'pagada' : 'pendiente'), col = COL[est] || '#94a3b8', p = x.total ? Math.min(100, Math.round((x.pagado / x.total) * 100)) : 0;
@@ -105,9 +105,10 @@ DW.ready.then(async (me) => {
         <div class="ro-vbar"><span style="width:${p}%"></span></div>
         <div class="d-flex gap-2 flex-wrap small"><span><b>${C.money(x.pagado)}</b> de ${C.money(x.total)}</span>${extra}<span class="ms-auto text-body-secondary">${x.saldo ? `falta ${C.money(x.saldo)}` : '✓ al día'}</span></div></div>${boton}</div>`; };
   const organiza = (q) => {
-    const d = q.descuentos || {}, base = q.tipo === 'por_club' ? q.valor_socio : null, rd = (n) => Math.round(n / 100) * 100;
-    const pasos = [...(d.pronto || []).map((x) => ({ f: x.hasta, t: `Pago anual antes del ${C.day(x.hasta)}`, v: base != null ? C.money(rd(base * (1 - x.pct / 100))) : `−${x.pct}%`, k: 'ok', n: `${x.pct}% de descuento` })),
-      ...(d.planes || []).map((x) => ({ f: '', t: `En ${x.cuotas} cuotas mensuales`, v: base != null ? `${x.cuotas} × ${C.money(rd(rd(base * (1 - x.pct / 100)) / x.cuotas))}` : `−${x.pct}%`, k: 'plan', n: x.pct ? `${x.pct}% de descuento` : 'sin descuento' })),
+    const d = q.descuentos || {}, base = q.tipo === 'por_club' ? q.valor_socio : null, fijo = (d.planes || []).some((x) => x.fechas), rd = fijo ? Math.round : (n) => Math.round(n / 100) * 100;
+    const pasos = [...(d.pronto || []).map((x) => ({ f: x.hasta, t: `Todo el año antes del ${C.day(x.hasta)}`, v: base != null ? C.money(rd(base * (1 - x.pct / 100))) : `−${x.pct}%`, k: 'ok', n: `${x.pct}% de descuento${x.primera ? ' · al día en la 1ª cuota' : ''}` })),
+      ...(d.planes || []).flatMap((x) => (x.fechas ? x.fechas.map((f, i) => ({ f, t: `Cuota ${i + 1} · ${C.day(f)}`, v: base != null ? C.money(rd(base / x.cuotas * (1 - x.pct / 100))) : `1/${x.cuotas}${x.pct ? ` −${x.pct}%` : ''}`, k: 'plan', n: x.pct ? `${x.pct}% menos si se paga a tiempo` : 'sin descuento' }))
+        : [{ f: '', t: `En ${x.cuotas} cuotas mensuales`, v: base != null ? `${x.cuotas} × ${C.money(rd(rd(base * (1 - x.pct / 100)) / x.cuotas))}` : `−${x.pct}%`, k: 'plan', n: x.pct ? `${x.pct}% de descuento` : 'sin descuento' }])),
       { f: q.vence, t: `Completo, vence el ${C.day(q.vence)}`, v: base != null ? C.money(base) : `${C.money(q.valor_socio)} por socio`, k: 'full', n: 'sin descuento' }];
     return `<div class="ro-org">${pasos.map((x) => `<div class="ro-org__p ${x.k}"><small>${esc(x.t)}</small><b>${x.v}</b><span>${esc(x.n)}</span></div>`).join('')}</div>`;
   };
@@ -129,7 +130,7 @@ DW.ready.then(async (me) => {
           ${M ? `<div class="d-flex gap-1"><button class="btn btn-sm btn-light" data-ed="${q.id}" aria-label="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light" data-del="${q.id}" aria-label="Borrar"><i class="bi bi-trash"></i></button></div>` : ''}</div>
         <div class="mt-2">${C.meter(q.pagado, q.total)}</div>
         <div class="small fw-semibold mt-3 mb-1">Cómo se paga</div>${organiza(q)}
-        <div class="row g-3 mt-1"><div class="col-xl-8"><div class="small fw-semibold mb-1">Clubes (${q.clubes.length})</div><div class="ro-vlist">${q.clubes.map((x) => filaClub(x, { sub: q.tipo === 'por_club' ? '' : `${x.socios} socios`,
+        <div class="row g-3 mt-1"><div class="col-xl-8"><div class="small fw-semibold mb-1">Clubes (${q.clubes.length})</div><div class="ro-vlist">${q.clubes.map((x) => filaClub(x, { sub: q.tipo === 'por_club' ? '' : `${x.socios} socios${x.corte ? ' a corte' : ''}`,
             extra: `${x.descuento ? `<span class="text-success" title="${esc(x.motivo || '')}">−${C.money(x.descuento)} (${esc((x.motivo || '').replace(/ \(.*$/, ''))})</span>` : ''}<span class="badge text-bg-light border">${x.plan ? `${x.plan.cuotas} cuotas` : 'Contado'}</span>` })).join('') || '<div class="small text-body-secondary">Aún no hay clubes en el distrito.</div>'}</div></div>
           <div class="col-xl-4">${q.pago ? RO.fichaPago(q.pago, { compacta: true }) : `<div class="ro-pago small text-body-secondary"><i class="bi bi-exclamation-circle me-1"></i>Sin datos de pago: ${M ? 'edita la cuota y agrega el QR, la llave o la cuenta.' : 'el distrito aún no los pone.'}</div>`}</div></div></div>`).join('')
       : `<div class="dw-card">${window.App.empty('bi-bank', 'Aún no hay cuotas distritales.')}</div>`}`;
@@ -160,10 +161,11 @@ DW.ready.then(async (me) => {
     const inp = (k, v, attrs) => `<input class="form-control form-control-sm" data-c="${k}" value="${esc(v ?? '')}" ${attrs}>`;
     const descHtml = () => `<div class="ro-h">Descuentos</div>
       <div class="small fw-semibold mb-1"><i class="bi bi-lightning-charge me-1"></i>Pronto pago</div><div class="small text-body-secondary mb-1">Si el club paga TODO antes de la fecha, tiene el descuento. Pasada la fecha, se cobra completo.</div>
-      ${st.pronto.map((y, i) => fila('pronto', i, `<span class="small text-nowrap">Hasta</span>${inp('hasta', y.hasta, 'type="date" style="max-width:170px"')}`, `${inp('pct', y.pct, 'type="number" min="1" max="90" style="max-width:80px" aria-label="Porcentaje"')}<span class="small">%</span>`)).join('')}
+      ${st.pronto.map((y, i) => fila('pronto', i, `<span class="small text-nowrap">Hasta</span>${inp('hasta', y.hasta, 'type="date" style="max-width:170px"')}`, `${inp('pct', y.pct, 'type="number" min="1" max="90" style="max-width:80px" aria-label="Porcentaje"')}<span class="small">%</span><label class="small text-nowrap ms-1"><input type="checkbox" class="form-check-input me-1" data-cprim="${i}" ${y.primera ? 'checked' : ''}>al día en la 1ª cuota</label>`)).join('')}
       <button type="button" class="btn btn-sm btn-link px-0" data-afila="pronto"><i class="bi bi-plus-lg me-1"></i>Fecha de pronto pago</button>
       <div class="small fw-semibold mb-1 mt-2"><i class="bi bi-calendar3 me-1"></i>Pagar en cuotas</div><div class="small text-body-secondary mb-1">El club elige el plan; las cuotas son mensuales y la última cae en la fecha de vencimiento.</div>
-      ${st.planes.map((y, i) => fila('planes', i, `${inp('cuotas', y.cuotas, 'type="number" min="2" max="12" style="max-width:80px" aria-label="Número de cuotas"')}<span class="small text-nowrap">cuotas con</span>`, `${inp('pct', y.pct, 'type="number" min="0" max="90" style="max-width:80px" aria-label="Porcentaje"')}<span class="small text-nowrap">% menos</span>`)).join('')}
+      ${st.planes.map((y, i) => fila('planes', i, `${inp('cuotas', y.cuotas, 'type="number" min="2" max="12" style="max-width:80px" aria-label="Número de cuotas"')}<span class="small text-nowrap">cuotas con</span>`, `${inp('pct', y.pct, 'type="number" min="0" max="90" style="max-width:80px" aria-label="Porcentaje"')}<span class="small text-nowrap">% menos</span>`)
+        + `<div class="d-flex flex-wrap gap-1 align-items-center mb-2 ms-1"><label class="small text-nowrap me-1"><input type="checkbox" class="form-check-input me-1" data-cfijo="${i}" ${y.fechas ? 'checked' : ''}>Fechas fijas (descuento en cada cuota pagada a tiempo, para todos)</label>${y.fechas ? y.fechas.map((f, j) => `<input type="date" class="form-control form-control-sm" style="max-width:150px" data-cfecha="${i}" data-j="${j}" value="${esc(f || '')}" aria-label="Fecha de la cuota ${j + 1}">`).join('') : ''}</div>`).join('')}
       <button type="button" class="btn btn-sm btn-link px-0" data-afila="planes"><i class="bi bi-plus-lg me-1"></i>Plan de cuotas</button>`;
     const P = (k, l, ph = '') => `<div class="col-sm-6"><label class="form-label small mb-1">${l}</label><input class="form-control form-control-sm" data-p="${k}" value="${esc(st.pago[k] || '')}" placeholder="${ph}"></div>`;
     view.innerHTML = `<div class="d-flex align-items-center gap-2 mb-3"><button type="button" class="btn btn-light btn-sm rounded-circle" data-volver aria-label="Volver"><i class="bi bi-arrow-left"></i></button>
@@ -193,7 +195,8 @@ DW.ready.then(async (me) => {
         prev.innerHTML = `<div class="d-flex align-items-center gap-2"><i class="bi bi-bank fs-4" style="color:var(--dw-p)"></i><b class="flex-grow-1">${esc(st.nombre || 'Cuota')}</b>${st.vence ? `<span class="small text-body-secondary">vence ${C.day(st.vence)}</span>` : ''}</div>
           <div class="ro-cobro__v mt-1">${C.money(base)}</div><div class="small text-body-secondary mb-2">${st.tipo === 'por_socio' ? `${C.money(Number(st.valor_socio) || 0)} × ${ejemplo} socios` : 'valor fijo por club'}</div>
           ${st.pronto.filter((y) => y.hasta && y.pct).map((y) => `<div class="ro-oferta"><i class="bi bi-lightning-charge-fill"></i><span>Paga <b>${C.money(rd(base * (1 - y.pct / 100)))}</b> antes del ${C.day(y.hasta)} y ahorra ${C.money(base - rd(base * (1 - y.pct / 100)))}</span></div>`).join('')}
-          ${st.planes.filter((y) => y.cuotas >= 2).map((y) => `<div class="ro-oferta ro-oferta--b"><i class="bi bi-calendar3"></i><span>O en <b>${y.cuotas} cuotas de ${C.money(rd(rd(base * (1 - (y.pct || 0) / 100)) / y.cuotas))}</b>${y.pct ? ` (${y.pct}% menos)` : ''}</span></div>`).join('')}
+          ${st.planes.filter((y) => y.cuotas >= 2).map((y) => (y.fechas ? `<div class="ro-oferta ro-oferta--b"><i class="bi bi-calendar3"></i><span><b>${y.cuotas} cuotas de ${C.money(Math.round(base / y.cuotas))}</b> (${y.fechas.filter(Boolean).map((f) => C.day(f)).join(', ') || 'pon las fechas'})${y.pct ? `; pagada a tiempo, cada una queda en <b>${C.money(Math.round(base / y.cuotas * (1 - y.pct / 100)))}</b>` : ''}</span></div>`
+            : `<div class="ro-oferta ro-oferta--b"><i class="bi bi-calendar3"></i><span>O en <b>${y.cuotas} cuotas de ${C.money(rd(rd(base * (1 - (y.pct || 0) / 100)) / y.cuotas))}</b>${y.pct ? ` (${y.pct}% menos)` : ''}</span></div>`)).join('')}
           <div class="mt-2">${tienePago ? RO.fichaPago(pago, { compacta: true }) : '<div class="small text-body-secondary">Sin datos de pago.</div>'}</div>`;
       } else {
         const n = st.reparto === 'por_socio' ? (Number(st.cantidad) || 0) * ejemplo : st.reparto === 'por_club' ? Number(st.cantidad) || 0 : 0, v = Number(st.valor) || 0;
@@ -211,7 +214,13 @@ DW.ready.then(async (me) => {
       else if (cc) { const f = ev.target.closest('[data-fila]'); st[f.dataset.fila][+f.dataset.i][cc] = ev.target.type === 'number' ? Number(ev.target.value) : ev.target.value; }
       pintarPrev();
     };
-    view.onchange = (ev) => { if (['tipo', 'reparto'].includes(ev.target.dataset.s)) { st[ev.target.dataset.s] = ev.target.value; rehacer(); } };
+    view.onchange = (ev) => {
+      const t = ev.target;
+      if (['tipo', 'reparto'].includes(t.dataset.s)) { st[t.dataset.s] = t.value; rehacer(); }
+      if (t.dataset.cprim != null) { st.pronto[+t.dataset.cprim].primera = t.checked; pintarPrev(); }
+      if (t.dataset.cfijo != null) { const y = st.planes[+t.dataset.cfijo]; if (t.checked) y.fechas = Array.from({ length: Math.max(2, Number(y.cuotas) || 2) }, () => ''); else delete y.fechas; rehacer(); }
+      if (t.dataset.cfecha != null) { st.planes[+t.dataset.cfecha].fechas[+t.dataset.j] = t.value; pintarPrev(); }
+    };
     const rehacer = () => editarCobro(kind, x, st);
     view.onclick = async (ev) => {
       const b = ev.target.closest('button'); if (!b) return;

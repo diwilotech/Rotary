@@ -2,7 +2,7 @@
 // saldos de las dos cajas y el certificado de activación (HTML listo para imprimir o guardar como PDF).
 import { HttpError } from './http.js';
 import { all, one, today } from './crud.js';
-import { cobroCuota, pagoPublico, asignadosBono } from './cobros.js';
+import { cobroCuota, pagoPublico, asignadosBono, sociosCorte } from './cobros.js';
 
 export const CAJAS = { menor: 'Caja menor (Club)', mayor: 'Caja mayor (Obras)' };
 // Categorías sugeridas por caja: cada caja tiene su flujo (se puede escribir otra).
@@ -194,16 +194,16 @@ export const sociosQueCuentan = async (env, bid) => (await one(env, `SELECT COUN
 export async function obligacionesClub(env, bid, { anio = null } = {}) {
   const { clave: codigo } = await distritoDe(env, bid);
   const [cuotas, n, pagos, planes] = await Promise.all([
-    all(env, `SELECT id, nombre, tipo, valor_socio, vence, anio, notas, descuentos, pago FROM ro_cuota_distrital WHERE distrito = ? ${anio ? 'AND anio = ?' : ''} ORDER BY vence`, codigo, ...(anio ? [anio] : [])),
+    all(env, `SELECT id, nombre, tipo, valor_socio, vence, anio, notas, descuentos, pago, socios_corte FROM ro_cuota_distrital WHERE distrito = ? ${anio ? 'AND anio = ?' : ''} ORDER BY vence`, codigo, ...(anio ? [anio] : [])),
     sociosQueCuentan(env, bid),
     all(env, "SELECT distrital_id, fecha, monto FROM ro_movimientos WHERE business_id = ? AND distrital_id IS NOT NULL AND tipo = 'egreso'", bid),
     all(env, 'SELECT cuota_id, cuotas, pct FROM ro_cuota_plan_club WHERE club_id = ?', bid),
   ]);
   const hoy = today();
-  return cuotas.map(({ descuentos, pago, ...q }) => {
-    const base = q.tipo === 'por_club' ? q.valor_socio : q.valor_socio * n;
+  return cuotas.map(({ descuentos, pago, socios_corte: corte, ...q }) => {
+    const sn = sociosCorte(corte, bid, n), base = q.tipo === 'por_club' ? q.valor_socio : q.valor_socio * sn;
     const c = cobroCuota({ ...q, descuentos }, base, pagos.filter((p) => p.distrital_id === q.id), planes.find((p) => p.cuota_id === q.id) || null, hoy);
-    return { ...q, socios: n, ...c, pago: pagoPublico(pago, `/api/cobros/qr?cuota=${q.id}`) };
+    return { ...q, socios: sn, corte: sn !== n || sociosCorte(corte, bid, null) != null, ...c, pago: pagoPublico(pago, `/api/cobros/qr?cuota=${q.id}`) };
   });
 }
 // Bonos del distrito que le tocan al club (por socio, por club o a mano) con lo pagado: lo que registra el distrito + lo que

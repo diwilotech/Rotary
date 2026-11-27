@@ -8,7 +8,7 @@
 import { json, readJson, HttpError } from '../lib/http.js';
 import { all, one, today, cast } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
-import { cobroCuota, limpiarDescuentos, limpiarPago, pagoPublico } from '../lib/cobros.js';
+import { cobroCuota, limpiarDescuentos, limpiarPago, pagoPublico, sociosCorte, limpiarCorte } from '../lib/cobros.js';
 import { PAGA_CUOTA, EN_DISTRITO, enDistrito, ORDEN_DIA, ordenDelDia, distritoDe, clubesDelDistrito, anioRotarioDe, mesesDelAnio, obligacionesClub, saldos, cartera, cargoOrden, cargosDe, CARGOS_SUGERIDOS } from '../lib/rotaract.js';
 
 export async function distritoOError(c) {
@@ -116,6 +116,7 @@ export function routes(r) {
     if (!parcial || 'tipo' in b) o.tipo = cast('tipo', ['por_socio', 'por_club'], b.tipo);
     if ('descuentos' in b) { const x = limpiarDescuentos(b.descuentos); o.descuentos = x ? JSON.stringify(x) : null; }
     if ('pago' in b) o.pago = limpiarPago(b.pago, `${bid}/distrito-qr/`);
+    if ('socios_corte' in b) o.socios_corte = limpiarCorte(b.socios_corte);
     return o;
   };
   r.get('/api/distrito/cuotas', 'tenant', async (c) => {
@@ -129,18 +130,18 @@ export function routes(r) {
     ]) : [[], [], []];
     const hoy = today();
     return json({ codigo: d.codigo, rows: cuotas.map(({ pago, ...q }) => {
-      const por = clubes.map((k) => { const n = soc.find((x) => x.business_id === k.id)?.n || 0, base = q.tipo === 'por_club' ? q.valor_socio : n * q.valor_socio;
+      const por = clubes.map((k) => { const hoyN = soc.find((x) => x.business_id === k.id)?.n || 0, n = sociosCorte(q.socios_corte, k.id, hoyN), base = q.tipo === 'por_club' ? q.valor_socio : n * q.valor_socio;
         const x = cobroCuota(q, base, pag.filter((p) => p.business_id === k.id && p.distrital_id === q.id), planes.find((p) => p.cuota_id === q.id && p.club_id === k.id) || null, hoy);
-        return { club_id: k.id, club: k.name, socios: n, base, total: x.total, descuento: x.descuento, motivo: x.motivo, pagado: x.pagado, saldo: x.saldo, estado: x.estado, plan: x.plan, proxima_fecha: x.proxima_fecha }; });
+        return { club_id: k.id, club: k.name, socios: n, socios_hoy: hoyN, corte: n !== hoyN || sociosCorte(q.socios_corte, k.id, null) != null, base, total: x.total, descuento: x.descuento, motivo: x.motivo, pagado: x.pagado, saldo: x.saldo, estado: x.estado, plan: x.plan, proxima_fecha: x.proxima_fecha }; });
       const pg = (() => { try { return JSON.parse(pago || '') || null; } catch { return null; } })();
-      return { ...q, descuentos: (() => { try { return JSON.parse(q.descuentos || '') || null; } catch { return null; } })(), pago: pagoPublico(pago, `/api/cobros/qr?cuota=${q.id}`), qr_key: pg?.qr_key || null,
+      return { ...q, socios_corte: (() => { try { return JSON.parse(q.socios_corte || '') || null; } catch { return null; } })(), descuentos: (() => { try { return JSON.parse(q.descuentos || '') || null; } catch { return null; } })(), pago: pagoPublico(pago, `/api/cobros/qr?cuota=${q.id}`), qr_key: pg?.qr_key || null,
         clubes: por, base: por.reduce((t, x) => t + x.base, 0), total: por.reduce((t, x) => t + x.total, 0), pagado: por.reduce((t, x) => t + Math.min(x.pagado, x.total), 0), pagaron: por.filter((x) => x.estado === 'pagada').length };
     }) });
   });
   r.post('/api/distrito/cuotas', 'manager', async (c) => {
     const d = await distritoOError(c), o = campos(await readJson(c.req), false, c.businessId), t = Date.now();
-    const x = await c.env.DB.prepare('INSERT INTO ro_cuota_distrital (business_id, distrito, nombre, tipo, valor_socio, vence, anio, notas, descuentos, pago, creado_por, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(c.businessId, d.clave, o.nombre, o.tipo, o.valor_socio, o.vence, o.anio, o.notas || null, o.descuentos || null, o.pago || null, c.session.user_id, t, t).run();
+    const x = await c.env.DB.prepare('INSERT INTO ro_cuota_distrital (business_id, distrito, nombre, tipo, valor_socio, vence, anio, notas, descuentos, pago, socios_corte, creado_por, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(c.businessId, d.clave, o.nombre, o.tipo, o.valor_socio, o.vence, o.anio, o.notas || null, o.descuentos || null, o.pago || null, o.socios_corte || null, c.session.user_id, t, t).run();
     await audit(c, `Creó la cuota distrital «${o.nombre}»`, { modulo: 'distrito' });
     return json({ id: x.meta.last_row_id, ...o }, 201);
   });

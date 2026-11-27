@@ -346,6 +346,25 @@ export default async function ({ check, newBusiness, newMember }) {
   sql(`UPDATE ro_cuota_distrital SET descuentos = '{"pronto":[{"hasta":"2000-01-01","pct":10}],"planes":[{"cuotas":3,"pct":5}]}' WHERE id = ${qx.data.id}`);
   ox = await obx();
   check('Cobros: pasada la fecha de pronto pago sin pagar, queda el plan (5%) y ya no hay oferta', ox.total === Math.round(vd * 0.95 / 100) * 100 && !ox.oferta && ox.a_pagar > 0, JSON.stringify(ox));
+  // Pago distrital real (Rotaract 4271 2026-2027): 3 cuotas en fechas fijas con 10% a tiempo en cada una, 17% pagando todo
+  // antes de noviembre si está al día en la 1ª cuota; socios a corte del distrito. Barranquilla Caribe: 16 socios × 204.000.
+  const { cobroCuota, limpiarDescuentos } = await import('../../src/lib/cobros.js');
+  const dsc = JSON.stringify(limpiarDescuentos({ pronto: [{ hasta: '2026-11-30', pct: 17, primera: true }], planes: [{ cuotas: 3, pct: 10, fechas: ['2026-09-30', '2027-01-31', '2027-04-30'] }] }));
+  const qPD = { vence: '2027-04-30', descuentos: dsc }, B16 = 16 * 204000;
+  const c0 = cobroCuota(qPD, B16, [], null, '2026-08-01');
+  check('Pago distrital: sin pagar aún, el plan de 3 cuotas aplica solo (979.200 c/u) y la oferta del 17% es 2.709.120',
+    c0.plan?.cuotas === 3 && c0.cuotas_plan.map((c) => c.monto).join() === '979200,979200,979200' && c0.oferta?.monto === 2709120 && c0.total === 2709120, JSON.stringify(c0));
+  const c1 = cobroCuota(qPD, B16, [{ fecha: '2026-09-20', monto: 979200 }], null, '2026-10-15');
+  check('Pago distrital: al día en septiembre, sigue la oferta del 17% (falta 1.729.920 para noviembre)', c1.oferta?.monto === 2709120 && c1.saldo === 2709120 - 979200, JSON.stringify(c1));
+  const c2 = cobroCuota(qPD, B16, [], null, '2026-10-15');
+  check('Pago distrital: sin la 1ª cuota a tiempo no hay 17% y esa cuota va completa (1.088.000)', !c2.oferta && c2.cuotas_plan[0].monto === 1088000 && c2.total === 1088000 + 979200 * 2 && c2.estado === 'vencida', JSON.stringify(c2));
+  const c3 = cobroCuota(qPD, B16, [{ fecha: '2026-09-30', monto: 979200 }, { fecha: '2027-01-31', monto: 979200 }, { fecha: '2027-04-30', monto: 979200 }], null, '2027-05-01');
+  check('Pago distrital: las 3 cuotas a tiempo = 2.937.600 y queda pagada', c3.total === 2937600 && c3.estado === 'pagada', JSON.stringify(c3));
+  const qc = await D.app('/api/distrito/cuotas', { method: 'POST', body: { nombre: 'Con corte', tipo: 'por_socio', valor_socio: 204000, vence, socios_corte: { fecha: '2025-06-23', clubes: { [A.id]: 16 } } } });
+  const ocA = (await A.app('/api/cajas/proyectado')).data.rubros.find((x) => x.categoria === 'Obligaciones RI y Distrito').cuotas_distritales.find((o) => o.id === qc.data.id);
+  const ocD = (await D.app('/api/distrito/cuotas')).data.rows.find((q) => q.id === qc.data.id)?.clubes.find((x) => x.club_id === A.id);
+  check('Pago distrital: con socios a corte el club paga por esos socios (no por los de hoy) y el distrito lo ve igual', qc.status === 201 && ocA?.socios === 16 && ocA.base === B16 && ocA.corte && ocD?.base === B16 && ocD.corte, JSON.stringify(ocA));
+  sql(`DELETE FROM ro_cuota_distrital WHERE id = ${qc.data.id}`);
   const bs = await D.app('/api/distrito/bonos', { method: 'POST', body: { nombre: 'Bono por socio', valor: 5000, reparto: 'por_socio', cantidad: 6, pago: { llave: '@bonos4271' } } });
   const bsA = (await A.app('/api/club/bonos')).data.rows.find((x) => x.id === bs.data.id);
   check('Bonos: 6 por socio × valor = total del club, con su propia llave', bs.status === 201 && bsA?.asignados === 6 * bsA.socios && bsA.total === bsA.asignados * 5000 && bsA.pago?.llave === '@bonos4271', JSON.stringify(bsA));
