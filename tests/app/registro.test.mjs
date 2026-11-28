@@ -28,7 +28,7 @@ export default async function ({ check, client, newBusiness, TS_TOKEN, APP }) {
 
   // Equipo: solo la junta; los socios con acceso se cuentan aparte
   const eq = (await K.app('/api/team')).data;
-  check('Equipo: los socios registrados no salen en Equipo', !eq.users.some((u) => u.email === mail) && eq.socios_con_acceso >= 2, JSON.stringify(eq.users.map((u) => u.email)));
+  check('Equipo: los socios registrados salen en Equipo marcados como socio (para mandarles enlace)', eq.users.some((u) => u.email === mail && u.socio) && eq.socios_con_acceso >= 2, JSON.stringify(eq.users.map((u) => u.email)));
   check('Registro: un socio no puede crear el enlace (403)', (await P('/api/socios/registro', { method: 'POST' })).status === 403);
 
   // Cambiar el enlace invalida el anterior; apagarlo también
