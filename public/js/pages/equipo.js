@@ -7,9 +7,13 @@ DW.ready.then(async (me) => {
   const M = me.canManage && !me.business.readOnly;
   let data = { users: [], catalogo: [] };
 
-  const enlace = (url, mail) => {
-    const { el } = modal(`<div class="modal-header border-0 pb-0"><h2 class="modal-title h5">Enlace de invitación</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
-      <div class="modal-body"><p class="small">Envíale este enlace a <b>${esc(mail || '')}</b> para que cree su contraseña:</p><div class="input-group"><input class="form-control" readonly value="${esc(url)}"><button class="btn btn-primary" data-c>Copiar</button></div></div>`);
+  // Enlace de acceso: invitación (aún sin contraseña) o restablecer contraseña (ya activa). Se copia o se manda por WhatsApp.
+  const enlace = (url, mail, reset) => {
+    const msg = reset ? `Hola, este es tu enlace para restablecer tu contraseña de ${me.business.name}: ${url}` : `Hola, te invito a la app de ${me.business.name}. Entra a este enlace y crea tu contraseña: ${url}`;
+    const { el } = modal(`<div class="modal-header border-0 pb-0"><h2 class="modal-title h5">${reset ? 'Restablecer contraseña' : 'Enlace de invitación'}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+      <div class="modal-body"><p class="small">Envíale este enlace a <b>${esc(mail || '')}</b> para que ${reset ? 'cree una contraseña nueva' : 'cree su contraseña'}:</p><div class="input-group"><input class="form-control" readonly value="${esc(url)}"><button class="btn btn-primary" data-c>Copiar</button></div>
+      <a class="btn btn-success w-100 mt-2" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}"><i class="bi bi-whatsapp"></i> Enviar por WhatsApp</a>
+      <p class="small text-body-secondary mt-2 mb-0">${reset ? 'Sirve una sola vez. Su contraseña actual sigue funcionando hasta que cree la nueva.' : 'Sirve una sola vez.'} Si generas otro enlace, este deja de servir.</p></div>`);
     el.querySelector('[data-c]').onclick = () => navigator.clipboard?.writeText(url).then(() => toast('Enlace copiado'));
   };
   const casillas = (sel) => data.catalogo.map((m) => `<label class="form-check"><input class="form-check-input" type="checkbox" value="${esc(m.id)}" ${(sel ? sel.includes(m.id) : m.defecto) ? 'checked' : ''}> ${esc(m.nombre)}</label>`).join('');
@@ -37,7 +41,7 @@ DW.ready.then(async (me) => {
       { label: 'Persona', main: true, html: (u) => `${esc(u.name || u.email)}<div class="small text-body-secondary fw-normal">${esc(u.email)}${u.status === 'invited' ? ' · invitación pendiente' : ''}</div>` },
       { label: 'Rol', html: (u) => (M && u.role !== 'owner' && u.id !== me.user.id ? `<select class="form-select form-select-sm w-auto" data-rol="${esc(u.id)}"><option value="staff" ${u.role === 'staff' ? 'selected' : ''}>Socio</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Junta</option></select>` : esc(ROL[u.role] || u.role)) },
       { label: 'Módulos', html: (u) => (u.role === 'staff' ? `<span class="small">${u.modulos.map((id) => esc(data.catalogo.find((m) => m.id === id)?.nombre || id)).join(', ') || '—'}</span>` : '<span class="small text-body-secondary">Todos</span>') },
-      { label: '', cls: 'text-end text-nowrap', html: (u) => (M && u.role !== 'owner' ? `${u.role === 'staff' ? `<button class="btn btn-sm btn-light" data-mods="${esc(u.id)}" title="Módulos"><i class="bi bi-grid"></i></button> ` : ''}<button class="btn btn-sm btn-light" data-link="${esc(u.id)}" data-email="${esc(u.email)}" title="Enlace de acceso"><i class="bi bi-link-45deg"></i></button> <button class="btn btn-sm btn-light text-danger" data-del="${esc(u.id)}" title="Quitar"><i class="bi bi-person-x"></i></button>` : '') },
+      { label: '', cls: 'text-end text-nowrap', html: (u) => (M && u.role !== 'owner' ? `${u.role === 'staff' ? `<button class="btn btn-sm btn-light" data-mods="${esc(u.id)}" title="Módulos"><i class="bi bi-grid"></i></button> ` : ''}<button class="btn btn-sm btn-light" data-link="${esc(u.id)}" data-email="${esc(u.email)}" data-reset="${u.status === 'active' ? 1 : ''}" title="${u.status === 'active' ? 'Restablecer contraseña' : 'Reenviar invitación'}"><i class="bi ${u.status === 'active' ? 'bi-key' : 'bi-link-45deg'}"></i> <span class="d-none d-md-inline">${u.status === 'active' ? 'Restablecer' : 'Invitación'}</span></button> <button class="btn btn-sm btn-light text-danger" data-del="${esc(u.id)}" title="Quitar"><i class="bi bi-person-x"></i></button>` : '') },
     ], data.users)}</div>`;
   }
 
@@ -56,7 +60,7 @@ DW.ready.then(async (me) => {
       return;
     }
     const l = e.target.closest('[data-link]');
-    if (l) { try { const r = await api(`/api/team/${l.dataset.link}/invite`, { method: 'POST' }); enlace(r.invite_url, l.dataset.email); } catch (x) { toast(x.message, false); } return; }
+    if (l) { try { const r = await api(`/api/team/${l.dataset.link}/invite`, { method: 'POST' }); enlace(r.invite_url, l.dataset.email, !!l.dataset.reset); } catch (x) { toast(x.message, false); } return; }
     const d = e.target.closest('[data-del]');
     if (d && (await confirm({ title: '¿Quitarle el acceso?', text: 'Deja de entrar a la app. Su ficha de socio no se borra.', ok: 'Quitar' }))) {
       try { await api(`/api/team/${d.dataset.del}`, { method: 'DELETE' }); toast('Acceso quitado'); cargar(); } catch (x) { toast(x.message, false); }

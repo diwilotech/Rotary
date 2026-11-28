@@ -105,7 +105,7 @@ DW.ready.then(async (me) => {
         </div>
         <div class="dw-card p-2 mb-3 d-flex align-items-center gap-2 flex-wrap"><span class="small text-body-secondary">Acceso a la app</span>${accesoBadge(R0)}
           ${M && !RO_APP && R0.acceso && R0.acceso.rol !== 'owner' && s.user_id !== me.user.id ? `<select class="form-select form-select-sm ms-auto" style="width:auto" data-rol aria-label="Tipo de acceso"><option value="admin" ${R0.acceso.rol === 'admin' ? 'selected' : ''}>Junta: ve y edita todo</option><option value="staff" ${R0.acceso.rol === 'staff' ? 'selected' : ''}>Socio: lo del club y lo suyo</option></select>
-            ${R0.acceso.estado === 'invitado' ? '<button class="btn btn-sm btn-light" data-reinv><i class="bi bi-link-45deg"></i> Enlace</button>' : ''}` : ''}</div>
+            ${R0.acceso.estado === 'invitado' ? '<button class="btn btn-sm btn-light" data-reinv><i class="bi bi-link-45deg"></i> Enlace</button>' : '<button class="btn btn-sm btn-light" data-reinv data-reset="1"><i class="bi bi-key"></i> Restablecer contraseña</button>'}` : ''}</div>
         <div class="d-grid gap-1 mb-3">${linea('bi-envelope', esc(s.email || ''))}${linea('bi-phone', esc(s.telefono || ''))}${linea('bi-briefcase', esc(s.profesion || ''))}${linea('bi-instagram', esc(s.instagram || ''))}</div>
         ${d.tareas.length ? `<div class="ro-h mt-0">Tareas</div><ul class="list-unstyled small mb-0">${d.tareas.slice(0, 8).map((t) => `<li class="d-flex gap-2 py-1 border-bottom"><i class="bi ${t.estado === 'hecha' ? 'bi-check-circle-fill text-success' : 'bi-circle'}"></i><span class="flex-grow-1">${esc(t.titulo)}</span><span class="text-body-secondary">${t.fecha_limite ? C.day(t.fecha_limite) : ''}</span></li>`).join('')}</ul>` : ''}
       </div>
@@ -126,7 +126,7 @@ DW.ready.then(async (me) => {
     el.querySelector('[data-rol]')?.addEventListener('change', async (e) => {
       try { await api(`/api/team/${s.user_id}`, { method: 'PATCH', body: { role: e.target.value } }); toast(`Ahora tiene acceso de ${ROL[e.target.value][0]}`); await cargar(); } catch (x) { toast(x.message, false); }
     });
-    on('[data-reinv]', async () => { try { const r = await api(`/api/team/${s.user_id}/invite`, { method: 'POST', body: {} }); await navigator.clipboard?.writeText(r.invite_url); toast('Enlace de invitación copiado'); } catch (x) { toast(x.message, false); } });
+    on('[data-reinv]', async () => { try { const r = await api(`/api/team/${s.user_id}/invite`, { method: 'POST', body: {} }); const rs = !!el.querySelector('[data-reinv]')?.dataset.reset; await navigator.clipboard?.writeText(r.invite_url); toast(rs ? 'Enlace para restablecer la contraseña copiado: envíaselo' : 'Enlace de invitación copiado'); } catch (x) { toast(x.message, false); } });
     on('[data-acceso]', async () => {
       try {
         const r = await api(`/api/socios/socios/${s.id}/acceso`, { method: 'POST', body: {} });
