@@ -609,6 +609,7 @@ DW.ready.then(async (me) => {
       <form class="fmt-fondo" novalidate data-hoja>${F.hoja(e, x, llenar ? 'llenar' : 'ver')}</form>`;
     const hojaEl = view.querySelector('[data-hoja]'), estado = acciones.querySelector('[data-estado]');
     F.autoAlto(hojaEl);
+    if (llenar) F.activar(hojaEl);
     let envId = id, t = null, pend = false;
     const guardar = async (silencio) => {
       clearTimeout(t); pend = false;

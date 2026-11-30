@@ -16,7 +16,7 @@ DW.ready.then(async (me) => {
   //   equipo-distrito.html (Equipo distrital) · clubes-distrito.html (Cargos de la junta · Orden del día) · juegos-distrito.html (Juegos)
   const PAGINAS = {
     distrito: { url: '/staff/distrito.html', tabs: [['clubes', 'Clubes', 'bi-diagram-3'], ['anio', 'Año rotario', 'bi-bar-chart'], ['proyeccion', 'Proyección', 'bi-graph-up-arrow'], ['metas', 'Metas', 'bi-bullseye']] },
-    'impacto-distrito': { url: '/staff/impacto-distrito.html', titulo: 'Impacto', tabs: [['impacto', 'Proyectos', 'bi-globe-americas'], ['dproyectos', 'Del distrito', 'bi-star'], ['formatos', 'Formatos', 'bi-file-earmark-text']] },
+    'impacto-distrito': { url: '/staff/impacto-distrito.html', titulo: 'Impacto', tabs: [['impacto', 'De los clubes', 'bi-people'], ['dproyectos', 'Del distrito', 'bi-star-fill'], ['formatos', 'Formatos', 'bi-file-earmark-text']] },
     'cobros-distrito': { url: '/staff/cobros-distrito.html', titulo: 'Cobros a los clubes', tabs: [['cuotas', 'Cuotas', 'bi-bank'], ['bonos', 'Bonos', 'bi-ticket-perforated'], ['myrotary', 'My Rotary', 'bi-globe2']] },
     'equipo-distrito': { url: '/staff/equipo-distrito.html', titulo: 'Equipo distrital', tabs: [['equipo', 'Equipo', 'bi-people']] },
     'clubes-distrito': { url: '/staff/clubes-distrito.html', titulo: 'Para los clubes', tabs: [['cargos', 'Cargos de la junta', 'bi-person-badge'], ['orden', 'Orden del día', 'bi-list-ol']] },
@@ -451,9 +451,10 @@ DW.ready.then(async (me) => {
       <div class="d-flex align-items-center gap-2 flex-wrap"><div class="ro-h flex-grow-1">Formatos del distrito</div>${M ? '<button class="btn btn-sm btn-outline-primary" data-diseno><i class="bi bi-palette me-1"></i>Diseño del documento</button>' : ''}</div>
       ${fmt.rows.length ? `<div class="row g-2">${fmt.rows.map((f) => `<div class="col-md-6 col-xl-4"><button type="button" class="fmt-card w-100 h-100 text-start text-reset" data-formato="${f.id}"><i class="bi bi-file-earmark-text"></i>
           <span class="flex-grow-1 min-w-0"><b class="d-block">${esc(f.nombre)}</b><span class="small text-body-secondary">${f.secciones.filter((s) => s.tipo !== 'seccion' && s.tipo !== 'nota').length} preguntas · ${f.recibidos} recibidos${f.por_revisar ? ` · <b class="text-warning-emphasis">${f.por_revisar} por revisar</b>` : ''}</span>
-          <span class="d-block mt-1">${f.activo ? C.chip('ok', 'Disponible') : C.chip('free', 'Oculto para los clubes')}${f.fecha_limite ? ` <span class="small text-body-secondary">hasta ${esc(F.fechaLarga(f.fecha_limite))}</span>` : ''}</span></span></button></div>`).join('')}</div>`
+          <span class="d-block mt-1">${f.activo ? C.chip('ok', 'Disponible') : C.chip('free', 'Oculto para los clubes')} <span class="btn btn-sm btn-light py-0 ms-1" role="button" data-vp="${f.id}"><i class="bi bi-eye me-1"></i>Vista previa</span>${f.fecha_limite ? ` <span class="small text-body-secondary">hasta ${esc(F.fechaLarga(f.fecha_limite))}</span>` : ''}</span></span></button></div>`).join('')}</div>`
         : `<div class="dw-card">${window.App.empty('bi-file-earmark-text', 'Crea el formato con el que los clubes presentan sus proyectos. Puedes partir de la plantilla sugerida.')}</div>`}`;
     view.onclick = (e) => {
+      const vp = e.target.closest('[data-vp]'); if (vp) { e.stopPropagation(); return F.vistaPrevia(fmt.rows.find((x) => x.id === Number(vp.dataset.vp))); }
             const f = e.target.closest('[data-formato]'); if (f) return M ? editarFormato(fmt.rows.find((x) => x.id === Number(f.dataset.formato))) : null;
       const v = e.target.closest('[data-envio]'); if (v) return verEnvio(Number(v.dataset.envio), 'formatos');
       if (e.target.closest('[data-diseno]')) return editarDiseno();
@@ -773,8 +774,9 @@ DW.ready.then(async (me) => {
     myrotary: 'Las cuotas de Rotary International se pagan en my.rotary.org. Aquí pides el pago del año rotario y cada club sube su comprobante para que lo revises.',
     equipo: 'El equipo distrital del año rotario. Cada persona es socia de un club del distrito; búscala por club, nombre, cédula o ID de My Rotary. Desde aquí se expiden sus certificados.',
     dproyectos: 'Proyectos que organiza el distrito y a los que se unen los clubes. Cada club que se une lo recibe en su Impacto para manejar tareas, finanzas y beneficiarios.',
-    impacto: 'Los proyectos que presentan los clubes al distrito con sus formatos: revisa, aprueba o devuelve con comentarios.',
-    formatos: 'Los formatos que llenan los clubes para presentar proyectos al distrito.',
+    impacto: 'Proyectos de los clubes: lo que cada club presenta al distrito con sus formatos. Revisa, aprueba o devuelve con comentarios.',
+    impacto_viejo: 'Los proyectos que presentan los clubes al distrito con sus formatos: revisa, aprueba o devuelve con comentarios.',
+    formatos: 'Los formatos que llenan los clubes para presentar proyectos al distrito: preguntas, tablas (cronograma, presupuesto) e imágenes. Usa «Vista previa» para ver cómo lo ve un club y «Diseño del documento» para el encabezado, pie, firmas y páginas.',
     cargos: 'Los cargos de la junta que usan todos los clubes del distrito.',
     orden: 'El orden del día de las reuniones ordinarias que usan los clubes.',
     juegos: 'Retos de juegos entre clubes y el ranking del distrito.',

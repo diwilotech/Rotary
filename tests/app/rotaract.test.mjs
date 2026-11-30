@@ -464,6 +464,19 @@ export default async function ({ check, newBusiness, newMember }) {
   const impE = imp.status === 201 ? (await A.app(`/api/formatos/envios/${imp.data.id}`)).data : null;
   check('Formatos: Word → formato con IA crea un borrador con lo leído (solo preguntas del formato)', imp.status === 201 && impE?.estado === 'borrador' && impE.titulo === 'Proyecto desde Word' && impE.respuestas[qNom.id] === 'Texto leído del documento' && !impE.respuestas.inventada, JSON.stringify(imp.data));
   if (imp.status === 201) await A.app(`/api/formatos/envios/${imp.data.id}`, { method: 'DELETE' });
+  // Tablas e imágenes en los formatos; la lista del club trae las preguntas para llenar uno nuevo
+  const ftb = await D.app('/api/distrito/formatos', { method: 'POST', body: { nombre: 'Con tabla', secciones: [{ tipo: 'tabla', titulo: 'Cronograma', columnas: ['Actividad', 'Fecha'] }, { tipo: 'imagenes', titulo: 'Fotos' }] } });
+  const ftbA = (await A.app('/api/formatos')).data.formatos.find((f) => f.id === ftb.data.id);
+  const imgUp = await A.app('/api/formatos/imagenes?nombre=foto.png', { method: 'POST', body: PNGF, headers: raw });
+  const etb = await A.app('/api/formatos/envios', { method: 'POST', body: { formato_id: ftb.data.id, titulo: 'Tabla prueba' } });
+  const [sT, sI] = ftbA?.secciones || [];
+  await A.app(`/api/formatos/envios/${etb.data.id}`, { method: 'PATCH', body: { respuestas: { [sT?.id]: JSON.stringify([['Taller', '2026-03-01', 'sobra'], ['', '']]), [sI?.id]: JSON.stringify([{ k: imgUp.data.key, t: 'Lugar' }, { k: 'otro/formatos/x.png', t: 'ajena' }]) } } });
+  const etbA = (await A.app(`/api/formatos/envios/${etb.data.id}`)).data;
+  check('Formatos: tabla (columnas del distrito, filas vacías fuera) e imágenes del propio club; el club recibe las preguntas al llenar', ftb.status === 201 && ftbA?.secciones?.length === 2 && sT.columnas.length === 2
+    && etbA.respuestas[sT.id] === JSON.stringify([['Taller', '2026-03-01']]) && JSON.parse(etbA.respuestas[sI.id]).length === 1
+    && (await A.app(`/api/formatos/imagen?k=${encodeURIComponent(imgUp.data.key)}`)).status === 200 && (await B.app(`/api/formatos/imagen?k=${encodeURIComponent(imgUp.data.key)}`)).status === 404
+    && (await D.app('/api/distrito/formatos', { method: 'POST', body: { nombre: 'x', secciones: [{ tipo: 'tabla', titulo: 'Sin columnas' }] } })).status === 400, JSON.stringify(etbA.respuestas));
+  await A.app(`/api/formatos/envios/${etb.data.id}`, { method: 'DELETE' }); await D.app(`/api/distrito/formatos/${ftb.data.id}`, { method: 'DELETE' });
   // Proyectos del distrito: el distrito crea, el club se une y lo recibe en su Impacto
   const dpj = await D.app('/api/distrito/proyectos', { method: 'POST', body: { nombre: 'Jornada distrital de salud', aporte_sugerido: '5 voluntarios' } });
   const dpA = (await A.app('/api/club/proyectos-distrito')).data.rows.find((x) => x.id === dpj.data.id);

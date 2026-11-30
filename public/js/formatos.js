@@ -3,7 +3,7 @@
 window.ROFmt = (function () {
   const { api, esc } = window.App;
   const TIPOS = [['parrafo', 'Párrafo (texto largo)', 'bi-text-paragraph'], ['texto', 'Respuesta corta', 'bi-input-cursor-text'], ['numero', 'Número', 'bi-123'], ['dinero', 'Dinero', 'bi-cash'],
-    ['fecha', 'Fecha', 'bi-calendar-event'], ['opciones', 'Elegir una opción', 'bi-ui-radios'], ['si_no', 'Sí / No', 'bi-toggle-on'], ['seccion', 'Título de sección', 'bi-type-h2'], ['nota', 'Nota (texto libre)', 'bi-sticky']];
+    ['fecha', 'Fecha', 'bi-calendar-event'], ['opciones', 'Elegir una opción', 'bi-ui-radios'], ['si_no', 'Sí / No', 'bi-toggle-on'], ['tabla', 'Tabla (filas y columnas)', 'bi-table'], ['imagenes', 'Imágenes (fotos)', 'bi-images'], ['seccion', 'Título de sección', 'bi-type-h2'], ['nota', 'Nota (texto libre)', 'bi-sticky']];
   const esPregunta = (s) => s.tipo !== 'seccion' && s.tipo !== 'nota';
   const EST = { borrador: ['free', 'Borrador'], enviado: ['soon', 'En revisión'], aprobado: ['ok', 'Aprobado'], devuelto: ['bad', 'Devuelto para corregir'], rechazado: ['bad', 'No aprobado'] };
   const chip = (e) => window.App.Crud.chip(...(EST[e] || EST.borrador));
@@ -71,8 +71,64 @@ window.ROFmt = (function () {
       .fmt-card{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:14px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg)}
       .fmt-card>i{font-size:1.6rem;color:var(--dw-p)}
       .fmt-ed{display:grid;gap:8px}.fmt-ed-s{border:1px solid var(--bs-border-color);border-radius:12px;padding:10px;background:var(--bs-body-bg)}.fmt-ed-s.sec{border-left:5px solid var(--dw-p)}
+      .fmt-tabla-w{overflow-x:auto}.fmt-tabla{width:100%;border-collapse:collapse;font-size:.88rem}.fmt-tabla th{background:var(--az);color:#fff;padding:6px 8px;text-align:left;font-weight:600;position:relative}.fmt-tabla td{border:1px solid #d1d5db;padding:4px 6px;vertical-align:top}.fmt-tabla td .form-control{border:0;padding:2px 4px;box-shadow:none}.fmt-tx{width:28px;text-align:center}
+      .fmt-colx{border:0;background:none;color:rgba(255,255,255,.75);margin-left:4px;padding:0}.fmt-tabla th [contenteditable]{color:#fff;min-width:40px;display:inline-block}
+      .fmt-imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}.fmt-img{position:relative;margin:0}.fmt-img img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;border:1px solid #e5e7eb;background:#f3f4f6}
+      .fmt-img figcaption{font-size:.8rem;color:#4b5563;margin-top:3px}.fmt-img-x{position:absolute;top:4px;right:4px;border:0;border-radius:50%;width:24px;height:24px;background:rgba(0,0,0,.6);color:#fff;line-height:1}
+      .fmt-img-ph{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;aspect-ratio:4/3;border:2px dashed #cbd5e1;border-radius:8px;color:#64748b;font-size:.8rem}.fmt-img-ph i{font-size:1.6rem}
+      @media print{.fmt-tabla th{-webkit-print-color-adjust:exact;print-color-adjust:exact}.fmt-hoja .btn,.fmt-img-x{display:none!important}}
       @media print{body *{visibility:hidden}.fmt-hoja,.fmt-hoja *{visibility:visible}.fmt-hoja{position:absolute;left:0;top:0;box-shadow:none;max-width:none;padding:0}}
     </style>`);
+  }
+
+  // Tabla (filas × columnas que define el distrito) e imágenes (fotos que sube el club, con descripción)
+  const lista = (v) => { if (Array.isArray(v)) return v; try { const x = JSON.parse(v || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } };
+  const filaVacia = (n) => `<tr data-row>${Array.from({ length: n }, () => '<td><input class="form-control form-control-sm"></td>').join('')}<td class="fmt-tx"><button type="button" class="btn btn-sm btn-link text-danger p-0" data-tdel aria-label="Quitar fila">×</button></td></tr>`;
+  function tablaHtml(s, v, L) {
+    const cols = s.columnas?.length ? s.columnas : ['Detalle'];
+    let filas = lista(v);
+    if (!L && !filas.length) return '<div class="v vacio">Sin respuesta</div>';
+    if (L && !filas.length) filas = [cols.map(() => ''), cols.map(() => '')];
+    const fila = (f) => `<tr data-row>${cols.map((c, j) => `<td>${L ? `<input class="form-control form-control-sm" value="${esc(f[j] ?? '')}" aria-label="${esc(c)}">` : esc(f[j] ?? '')}</td>`).join('')}${L ? '<td class="fmt-tx"><button type="button" class="btn btn-sm btn-link text-danger p-0" data-tdel aria-label="Quitar fila">×</button></td>' : ''}</tr>`;
+    return `<div class="fmt-tabla-w"><table class="fmt-tabla" data-tb="${esc(s.id)}"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}${L ? '<th></th>' : ''}</tr></thead><tbody>${filas.map(fila).join('')}</tbody></table></div>${L ? `<button type="button" class="btn btn-sm btn-light mt-1" data-tadd="${esc(s.id)}"><i class="bi bi-plus-lg me-1"></i>Agregar fila</button>` : ''}`;
+  }
+  const imgItem = (x, L) => `<figure class="fmt-img" data-k="${esc(x.k)}"><img src="/api/formatos/imagen?k=${encodeURIComponent(x.k)}" alt="${esc(x.t || 'Imagen')}" loading="lazy">${L ? `<input class="form-control form-control-sm mt-1" value="${esc(x.t || '')}" placeholder="Descripción de la foto" data-it aria-label="Descripción de la foto"><button type="button" class="fmt-img-x" data-idel aria-label="Quitar imagen">×</button>` : x.t ? `<figcaption>${esc(x.t)}</figcaption>` : ''}</figure>`;
+  function imagenesHtml(s, v, L) {
+    const im = lista(v);
+    if (!L && !im.length) return '<div class="v vacio">Sin imágenes</div>';
+    return `<div class="fmt-imgs" data-im="${esc(s.id)}">${im.map((x) => imgItem(x, L)).join('')}</div>${L ? `<button type="button" class="btn btn-sm btn-light mt-1" data-iadd="${esc(s.id)}"><i class="bi bi-image me-1"></i>Agregar imágenes</button>` : ''}`;
+  }
+  // Botones de las tablas e imágenes de una hoja en modo llenar (agregar/quitar filas, subir/quitar fotos). Avisa con un evento input.
+  function activar(root) {
+    if (!root || root._fmtAct) return; root._fmtAct = true;
+    const avisar = () => root.dispatchEvent(new Event('input', { bubbles: true }));
+    root.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('button'); if (!b || !root.contains(b)) return;
+      if (b.dataset.tadd) { const t = root.querySelector(`[data-tb="${CSS.escape(b.dataset.tadd)}"]`); t.tBodies[0].insertAdjacentHTML('beforeend', filaVacia(t.tHead.rows[0].cells.length - 1)); t.tBodies[0].lastElementChild.querySelector('input')?.focus(); return; }
+      if (b.dataset.tdel != null) { b.closest('tr').remove(); return avisar(); }
+      if (b.dataset.idel != null) { b.closest('figure').remove(); return avisar(); }
+      if (b.dataset.iadd) {
+        const box = root.querySelector(`[data-im="${CSS.escape(b.dataset.iadd)}"]`);
+        const files = await new Promise((res) => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.multiple = true; i.onchange = () => res([...i.files]); i.click(); });
+        for (const f of files.slice(0, Math.max(0, 12 - box.children.length))) {
+          if (f.size > 8 * 1024 * 1024) { window.App.toast(`${f.name} pesa más de 8 MB`, false); continue; }
+          b.disabled = true;
+          try {
+            const r = await fetch(`/api/formatos/imagenes?nombre=${encodeURIComponent(f.name)}`, { method: 'POST', credentials: 'same-origin', headers: { 'x-app': '1', 'content-type': 'application/octet-stream' }, body: f });
+            const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
+            box.insertAdjacentHTML('beforeend', imgItem({ k: d.key, t: '' }, true)); avisar();
+          } catch (x) { window.App.toast(x.message, false); } finally { b.disabled = false; }
+        }
+        if (files.length && box.children.length >= 12) window.App.toast('Máximo 12 imágenes por pregunta', false);
+      }
+    });
+  }
+  // Vista previa: el formato como lo ve un club al llenarlo
+  async function vistaPrevia(f) {
+    css(); const e = await encabezado();
+    const { el } = window.App.modal(`<div class="modal-header"><div><h2 class="modal-title h5">Vista previa</h2><div class="small text-body-secondary">Así ven los clubes este formato al llenarlo. Nada de lo que escribas aquí se guarda.</div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+      <div class="modal-body"><div class="fmt-fondo"><form onsubmit="return false" data-vph>${hoja(e, { formato_nombre: f.nombre, descripcion: f.descripcion, fecha_limite: f.fecha_limite, secciones: f.secciones || [], respuestas: {}, titulo: '', club: 'Club de ejemplo' }, 'llenar')}</form></div></div>`, { size: 'modal-xl' });
+    const fm = el.querySelector('[data-vph]'); activar(fm); autoAlto(fm);
   }
 
   const logoHtml = (e) => (e.logo ? `<img class="fmt-logo" src="${esc(e.logo)}" alt="Logo del ${esc(e.distrito)}">` : e.logo_oficial ? `<img class="fmt-logo" src="${esc(e.logo_oficial)}" alt="${esc(e.programa)}">` : '<span class="fmt-logo-i"><i class="bi bi-gear-wide-connected"></i></span>');
@@ -90,6 +146,8 @@ window.ROFmt = (function () {
       const v = R[s.id] ?? '', id = `fq_${s.id}`, nm = `r_${s.id}`;
       const lab = `<span class="n">${n}.</span>${esc(s.titulo)}${s.requerido && L ? '<span class="req" title="Obligatorio">*</span>' : ''}`;
       const ayuda = s.ayuda ? `<span class="a">${esc(s.ayuda)}</span>` : '';
+      if (s.tipo === 'tabla') return `<div class="fmt-q"><span class="l" style="display:block;font-weight:700">${lab}</span>${ayuda}${tablaHtml(s, R[s.id], L)}</div>`;
+      if (s.tipo === 'imagenes') return `<div class="fmt-q"><span class="l" style="display:block;font-weight:700">${lab}</span>${ayuda}${imagenesHtml(s, R[s.id], L)}</div>`;
       if (!L) {
         const t = !v ? 'Sin respuesta' : s.tipo === 'dinero' ? money(v) : s.tipo === 'fecha' ? fechaLarga(v) : s.tipo === 'si_no' ? (v === 'si' ? 'Sí' : 'No') : s.tipo === 'numero' ? Number(v).toLocaleString('es-CO') : v;
         return `<div class="fmt-q"><span class="l">${lab}</span><div class="v ${v ? '' : 'vacio'}">${esc(t)}</div></div>`;
@@ -122,6 +180,8 @@ window.ROFmt = (function () {
     const out = {};
     for (const s of secciones) {
       if (!esPregunta(s)) continue;
+      if (s.tipo === 'tabla') { const f = [...root.querySelectorAll(`[data-tb="${CSS.escape(s.id)}"] tr[data-row]`)].map((tr) => [...tr.querySelectorAll('input')].map((i) => i.value.trim())).filter((x) => x.some(Boolean)); if (f.length) out[s.id] = JSON.stringify(f); continue; }
+      if (s.tipo === 'imagenes') { const im = [...root.querySelectorAll(`[data-im="${CSS.escape(s.id)}"] [data-k]`)].map((x) => ({ k: x.dataset.k, t: x.querySelector('[data-it]')?.value.trim() || '' })); if (im.length) out[s.id] = JSON.stringify(im); continue; }
       const els = root.querySelectorAll(`[name="r_${s.id}"]`);
       const v = (s.tipo === 'opciones' || s.tipo === 'si_no') ? ([...els].find((x) => x.checked)?.value || '') : (els[0]?.value || '').trim();
       if (v) out[s.id] = v;
@@ -143,6 +203,8 @@ window.ROFmt = (function () {
     const ce = (k, v, ph, extra = '') => `<span contenteditable="true" data-k="${k}" data-ph="${esc(ph)}" spellcheck="true" ${extra}>${esc(v || '')}</span>`;
     const insertar = (i) => `<div class="fmt-ins"><span><button type="button" data-add="parrafo" data-en="${i}">+ Pregunta</button><button type="button" data-add="seccion" data-en="${i}">+ Sección</button><button type="button" data-add="nota" data-en="${i}">+ Nota</button></span></div>`;
     const previa = (s) => {
+      if (s.tipo === 'tabla') return `<div class="fmt-tabla-w mt-1"><table class="fmt-tabla"><thead><tr>${(s.columnas || []).map((c, j) => `<th><span contenteditable="true" data-col="${j}" data-ph="Columna">${esc(c)}</span>${s.columnas.length > 1 ? `<button type="button" class="fmt-colx" data-qcol="${j}" aria-label="Quitar columna">×</button>` : ''}</th>`).join('')}<th style="width:1%;background:#e5e7eb"><button type="button" class="btn btn-sm btn-light py-0" data-acol title="Agregar columna" aria-label="Agregar columna">+</button></th></tr></thead><tbody class="fmt-prev"><tr>${(s.columnas || []).map(() => '<td>&nbsp;</td>').join('')}<td></td></tr></tbody></table></div><div class="small text-body-secondary mt-1">El club agrega las filas que necesite.</div>`;
+      if (s.tipo === 'imagenes') return '<div class="fmt-imgs fmt-prev mt-1"><div class="fmt-img-ph"><i class="bi bi-images"></i><span>El club sube aquí sus fotos (hasta 12)</span></div></div>';
       if (s.tipo === 'parrafo') return '<textarea class="form-control fmt-prev" rows="3" tabindex="-1" aria-hidden="true"></textarea>';
       if (s.tipo === 'si_no') return '<div class="fmt-ops fmt-prev"><label><input type="radio" tabindex="-1">Sí</label><label><input type="radio" tabindex="-1">No</label></div>';
       if (s.tipo === 'opciones') return `<div class="fmt-ops">${(s.opciones || []).map((o, j) => `<span class="fmt-op"><span contenteditable="true" data-op="${j}" data-ph="Opción">${esc(o)}</span><button type="button" data-qop="${j}" aria-label="Quitar opción">×</button></span>`).join('')}<button type="button" class="btn btn-sm btn-link p-0 ms-1" data-aop>+ opción</button></div>`;
@@ -167,7 +229,7 @@ window.ROFmt = (function () {
       const bloques = st.secciones.map((s, i) => bloque(s, i, esPregunta(s) ? ++n : n)).join('');
       el.innerHTML = `<div class="d-flex align-items-center gap-2 mb-3"><button type="button" class="btn btn-light btn-sm rounded-circle" data-volver aria-label="Volver"><i class="bi bi-arrow-left"></i></button>
           <h2 class="h5 mb-0">${f ? 'Editar formato' : 'Nuevo formato'}</h2><span class="small text-body-secondary d-none d-md-inline ms-2">Escribe directo en la hoja: así la verán los clubes</span>
-          <span class="ms-auto d-flex gap-2">${f && borrar ? '<button type="button" class="btn btn-outline-danger btn-sm" data-borrar><i class="bi bi-trash me-1"></i>Borrar</button>' : ''}<button type="button" class="btn btn-primary" data-guardar><i class="bi bi-check-lg me-1"></i>Guardar</button></span></div>
+          <span class="ms-auto d-flex gap-2"><button type="button" class="btn btn-light btn-sm" data-vprev><i class="bi bi-eye me-1"></i>Vista previa</button>${f && borrar ? '<button type="button" class="btn btn-outline-danger btn-sm" data-borrar><i class="bi bi-trash me-1"></i>Borrar</button>' : ''}<button type="button" class="btn btn-primary" data-guardar><i class="bi bi-check-lg me-1"></i>Guardar</button></span></div>
         <div class="fmt-ctl"><label class="small fw-semibold mb-0" for="fm_f">Fecha límite</label><input type="date" class="form-control form-control-sm w-auto" id="fm_f" data-g="fecha_limite" value="${esc(st.fecha_limite)}">
           <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="fm_a" data-g="activo" ${st.activo ? 'checked' : ''}><label class="form-check-label small" for="fm_a">Disponible para los clubes</label></div>
           <span class="ms-auto d-flex gap-1">${plantilla ? '<button type="button" class="btn btn-sm btn-light" data-plantilla title="Reemplaza las preguntas por la plantilla sugerida"><i class="bi bi-magic me-1"></i>Plantilla sugerida</button>' : ''}</span>
@@ -177,7 +239,7 @@ window.ROFmt = (function () {
           <p class="fmt-desc"><span contenteditable="true" data-g="descripcion" data-multi="1" data-ph="Instrucciones para los clubes (opcional): qué deben presentar y cómo se revisa">${esc(st.descripcion)}</span></p>
           <div class="fmt-datos fmt-prev"><div><small>Club</small><b>Nombre del club</b></div><div style="grid-column:span 2"><small>Nombre del proyecto</small><b>Lo escribe el club</b></div><div><small>Fecha</small><b>${esc(fechaLarga(new Date().toISOString()))}</b></div></div>
           ${bloques}
-          <div class="fmt-add"><span class="small text-body-secondary w-100 text-center">Agregar al final</span><button type="button" data-add="parrafo" data-en="${st.secciones.length}"><i class="bi bi-plus-lg me-1"></i>Pregunta</button><button type="button" data-add="seccion" data-en="${st.secciones.length}"><i class="bi bi-type-h2 me-1"></i>Sección</button><button type="button" data-add="nota" data-en="${st.secciones.length}"><i class="bi bi-sticky me-1"></i>Nota</button><button type="button" data-add="opciones" data-en="${st.secciones.length}"><i class="bi bi-ui-radios me-1"></i>Elegir una opción</button></div>
+          <div class="fmt-add"><span class="small text-body-secondary w-100 text-center">Agregar al final</span><button type="button" data-add="tabla" data-en="${st.secciones.length}"><i class="bi bi-table me-1"></i>Tabla</button><button type="button" data-add="imagenes" data-en="${st.secciones.length}"><i class="bi bi-images me-1"></i>Imágenes</button><button type="button" data-add="parrafo" data-en="${st.secciones.length}"><i class="bi bi-plus-lg me-1"></i>Pregunta</button><button type="button" data-add="seccion" data-en="${st.secciones.length}"><i class="bi bi-type-h2 me-1"></i>Sección</button><button type="button" data-add="nota" data-en="${st.secciones.length}"><i class="bi bi-sticky me-1"></i>Nota</button><button type="button" data-add="opciones" data-en="${st.secciones.length}"><i class="bi bi-ui-radios me-1"></i>Elegir una opción</button></div>
           <div class="fmt-firma fmt-prev"><div>Presidencia del club</div><div>Responsable del proyecto</div></div>
           <div class="fmt-pie"><span>${esc(e.distrito)}</span><span>${esc(st.nombre || '')}</span><span>CD Rotary</span></div></div></div>`;
     };
@@ -191,6 +253,7 @@ window.ROFmt = (function () {
       const s = st.secciones[+b.dataset.i];
       if (x.dataset.k) s[x.dataset.k] = texto(x);
       else if (x.dataset.op != null) s.opciones[+x.dataset.op] = texto(x);
+      else if (x.dataset.col != null) s.columnas[+x.dataset.col] = texto(x);
     };
     // Un solo juego de oyentes por contenedor (se reemplazan al volver a abrir el constructor)
     if (el._fmtOff) el._fmtOff();
@@ -198,6 +261,7 @@ window.ROFmt = (function () {
     el.onkeydown = (ev) => {
       const x = ev.target; if (!x.isContentEditable || ev.key !== 'Enter' || x.dataset.multi) return;
       ev.preventDefault();
+      if (x.dataset.col != null) return x.blur();
       const b = x.closest('[data-i]');
       if (x.dataset.op != null) { const s = st.secciones[+b.dataset.i]; s.opciones.splice(+x.dataset.op + 1, 0, ''); pintar(); el.querySelector(`[data-i="${b.dataset.i}"] [data-op="${+x.dataset.op + 1}"]`)?.focus(); return; }
       if (x.dataset.k === 'titulo' && b && esPregunta(st.secciones[+b.dataset.i])) return enfocar(+b.dataset.i, 'ayuda');
@@ -210,6 +274,7 @@ window.ROFmt = (function () {
       if (ev.target.dataset.tipo == null) return;
       const s = st.secciones[+ev.target.closest('[data-i]').dataset.i]; s.tipo = ev.target.value;
       if (s.tipo === 'opciones' && !s.opciones?.length) s.opciones = ['Opción 1', 'Opción 2'];
+      if (s.tipo === 'tabla' && !s.columnas?.length) s.columnas = ['Actividad', 'Fecha', 'Responsable'];
       if (!esPregunta(s)) { s.requerido = false; s.ayuda = ''; }
       if (s.tipo !== 'opciones') delete s.clasifica;
       pintar();
@@ -220,7 +285,7 @@ window.ROFmt = (function () {
       const fila = b.closest('[data-i]'), i = fila ? +fila.dataset.i : null, s = fila ? st.secciones[i] : null;
       if (b.dataset.add) {
         const en = Number(b.dataset.en), tipo = b.dataset.add;
-        st.secciones.splice(en, 0, { id: nuevoId(), tipo, titulo: '', ayuda: '', requerido: false, ...(tipo === 'opciones' ? { opciones: ['Opción 1', 'Opción 2'] } : {}) });
+        st.secciones.splice(en, 0, { id: nuevoId(), tipo, titulo: '', ayuda: '', requerido: false, ...(tipo === 'opciones' ? { opciones: ['Opción 1', 'Opción 2'] } : {}), ...(tipo === 'tabla' ? { columnas: ['Actividad', 'Fecha', 'Responsable'] } : {}) });
         foco = en; pintar(); enfocar(en); return;
       }
       if (b.dataset.plantilla != null) { if (st.secciones.length && !(await window.App.confirm({ title: '¿Usar la plantilla sugerida?', text: 'Reemplaza las preguntas que tienes ahora.', ok: 'Usar' }))) return; st.secciones = JSON.parse(JSON.stringify(plantilla)); sig = st.secciones.length + 1; return pintar(); }
@@ -230,6 +295,9 @@ window.ROFmt = (function () {
       if (s && b.dataset.quitar != null) { st.secciones.splice(i, 1); foco = null; return pintar(); }
       if (s && b.dataset.aop != null) { s.opciones.push(''); pintar(); el.querySelector(`[data-i="${i}"] [data-op="${s.opciones.length - 1}"]`)?.focus(); return; }
       if (s && b.dataset.qop != null) { s.opciones.splice(+b.dataset.qop, 1); return pintar(); }
+      if (s && b.dataset.acol != null) { s.columnas = [...(s.columnas || []), 'Columna']; pintar(); const c = el.querySelector(`[data-i="${i}"] [data-col="${s.columnas.length - 1}"]`); c?.focus(); return; }
+      if (s && b.dataset.qcol != null) { s.columnas.splice(+b.dataset.qcol, 1); return pintar(); }
+      if (b.dataset.vprev != null) return vistaPrevia({ nombre: st.nombre, descripcion: st.descripcion, fecha_limite: st.fecha_limite, secciones: st.secciones });
       if (b.dataset.borrar != null) { if (!(await window.App.confirm({ title: '¿Borrar este formato?', ok: 'Borrar' }))) return; try { await borrar(); } catch (x) { el.querySelector('[data-err]').textContent = x.message; } return; }
       if (b.dataset.guardar != null) {
         b.disabled = true;
@@ -241,5 +309,5 @@ window.ROFmt = (function () {
 
   function imprimir() { window.print(); }
 
-  return { hoja, leer, autoAlto, constructor, encabezado, olvidar, chip, EST, imprimir, css, fechaLarga };
+  return { hoja, leer, autoAlto, activar, vistaPrevia, constructor, encabezado, olvidar, chip, EST, imprimir, css, fechaLarga };
 })();

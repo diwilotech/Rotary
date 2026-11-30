@@ -15,10 +15,11 @@ import { distritoDe, conSigla, PROGRAMAS, EN_DISTRITO, enDistrito, logoHorizonta
 import { distritoOError } from './distrito.js';
 import { ctxOf } from '../lib/central.js';
 import { textoDeDocumento } from '../lib/docx.js';
+import { guardarArchivo, servirArchivo } from '../lib/archivos.js';
 
 const MOD = 'impacto';
 // seccion = título de sección; nota = texto libre del distrito (instrucciones, aclaraciones): ninguna de las dos se responde
-export const TIPOS_SECCION = ['seccion', 'nota', 'texto', 'parrafo', 'numero', 'dinero', 'fecha', 'opciones', 'si_no'];
+export const TIPOS_SECCION = ['seccion', 'nota', 'texto', 'parrafo', 'numero', 'dinero', 'fecha', 'opciones', 'si_no', 'tabla', 'imagenes'];
 const ESTADOS = ['borrador', 'enviado', 'aprobado', 'devuelto', 'rechazado'];
 const EDITABLE = ['borrador', 'devuelto'];
 const esPregunta = (s) => s.tipo !== 'seccion' && s.tipo !== 'nota';
@@ -39,12 +40,14 @@ export const PLANTILLA = [
   ['seccion', 'Descripción del proyecto'],
   ['parrafo', 'Justificación', '¿Qué necesidad atiende y por qué es importante para la comunidad?', true],
   ['parrafo', 'Objetivo general', '', true], ['parrafo', 'Objetivos específicos', 'Uno por línea'],
-  ['parrafo', 'Actividades y cronograma', 'Qué se hará, cuándo y quién'],
+  ['tabla', 'Actividades y cronograma', 'Una fila por actividad', false, null, false, ['Actividad', 'Fecha', 'Responsable']],
   ['seccion', 'Impacto y recursos'],
   ['numero', 'Personas beneficiadas', '', true], ['numero', 'Horas de servicio estimadas'],
+  ['tabla', 'Presupuesto detallado', 'Cada gasto con su valor y de dónde sale la plata', false, null, false, ['Concepto', 'Cantidad', 'Valor', 'Fuente']],
   ['dinero', 'Presupuesto total'], ['parrafo', 'Fuentes de financiación y alianzas', 'Caja del club, alianzas, patrocinios, aportes en especie…'],
-  ['parrafo', 'Indicadores de impacto', '¿Cómo se medirá el resultado?'], ['parrafo', 'Observaciones'],
-].map(([tipo, titulo, ayuda = '', requerido = false, opciones, clasifica], i) => ({ id: `s${i + 1}`, tipo, titulo, ayuda, requerido, ...(opciones ? { opciones } : {}), ...(clasifica ? { clasifica: true } : {}) }));
+  ['parrafo', 'Indicadores de impacto', '¿Cómo se medirá el resultado?'],
+  ['imagenes', 'Fotos del lugar o de la comunidad', 'Fotos que muestren la necesidad o el lugar del proyecto (con una descripción corta)'], ['parrafo', 'Observaciones'],
+].map(([tipo, titulo, ayuda = '', requerido = false, opciones, clasifica, columnas], i) => ({ id: `s${i + 1}`, tipo, titulo, ayuda, requerido, ...(opciones ? { opciones } : {}), ...(clasifica ? { clasifica: true } : {}), ...(columnas ? { columnas } : {}) }));
 const DESC_BASE = 'Formato oficial del distrito para presentar los proyectos de servicio. Llénalo con la junta, guárdalo como borrador mientras avanzas y envíalo cuando esté completo: el distrito lo revisa y, aprobado, lo conviertes en proyecto en Impacto.';
 
 const leer = (s, def) => { try { return JSON.parse(s || '') ?? def; } catch { return def; } };
@@ -60,6 +63,10 @@ function limpiarSecciones(v) {
     const titulo = String(s?.titulo || '').trim().slice(0, tipo === 'nota' ? 3000 : 200);
     if (!titulo) throw new HttpError(400, tipo === 'nota' ? `La nota ${i + 1} está vacía` : `La pregunta o sección ${i + 1} no tiene título`);
     const o = { id, tipo, titulo, ayuda: tipo === 'nota' ? '' : String(s?.ayuda || '').trim().slice(0, 500), requerido: esPregunta({ tipo }) && !!s?.requerido };
+    if (tipo === 'tabla') {
+      o.columnas = (Array.isArray(s.columnas) ? s.columnas : String(s.columnas || '').split('\n')).map((x) => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 8);
+      if (!o.columnas.length) throw new HttpError(400, `Escribe las columnas de la tabla «${titulo}»`);
+    }
     if (tipo === 'opciones') {
       o.opciones = (Array.isArray(s.opciones) ? s.opciones : String(s.opciones || '').split('\n')).map((x) => String(x).trim().slice(0, 150)).filter(Boolean).slice(0, 30);
       if (!o.opciones.length) throw new HttpError(400, `Escribe las opciones de «${titulo}»`);
@@ -71,10 +78,24 @@ function limpiarSecciones(v) {
   return out;
 }
 
-function limpiarRespuestas(secciones, v) {
+// Tabla: [[celda, …], …] (filas con algo escrito, máx. 60). Imágenes: [{k, t}] con llaves de R2 del propio club (<club>/formatos/…), máx. 12.
+const IMG_KEY = /^[\w-]+\/formatos\/[\w-]+\.(png|jpe?g|webp|gif)$/i;
+const comoLista = (v) => { if (Array.isArray(v)) return v; try { const x = JSON.parse(String(v || '')); return Array.isArray(x) ? x : []; } catch { return []; } };
+function limpiarRespuestas(secciones, v, bid = null) {
   const r = typeof v === 'object' && v ? v : {}, out = {};
   for (const s of secciones) {
     if (!esPregunta(s) || r[s.id] == null || r[s.id] === '') continue;
+    if (s.tipo === 'tabla') {
+      const n = (s.columnas || []).length || 1;
+      const filas = comoLista(r[s.id]).slice(0, 60).map((f) => Array.from({ length: n }, (_, j) => String((Array.isArray(f) ? f[j] : f?.[s.columnas?.[j]]) ?? '').trim().slice(0, 300))).filter((f) => f.some(Boolean));
+      if (filas.length) out[s.id] = JSON.stringify(filas);
+      continue;
+    }
+    if (s.tipo === 'imagenes') {
+      const im = comoLista(r[s.id]).slice(0, 12).map((x) => ({ k: String(x?.k || ''), t: String(x?.t || '').trim().slice(0, 200) })).filter((x) => IMG_KEY.test(x.k) && (!bid || x.k.startsWith(`${bid}/`)));
+      if (im.length) out[s.id] = JSON.stringify(im);
+      continue;
+    }
     let x = String(r[s.id]).slice(0, s.tipo === 'parrafo' ? 20000 : 500);
     if (s.tipo === 'opciones' && !s.opciones.includes(x)) continue;
     if (s.tipo === 'si_no' && !['si', 'no'].includes(x)) continue;
@@ -163,13 +184,14 @@ async function disenoDe(env, distritoId) {
 // Word → formato con IA: lee el documento y llena las preguntas del formato aprobado por el distrito (queda en borrador para revisar)
 const INSTR_IMPORTAR = `Eres asistente de clubes Rotaract en Colombia. Te doy el texto de un documento de proyecto y las preguntas de un formato oficial del distrito.
 Llena cada pregunta SOLO con información que esté en el documento (no inventes). Respeta el tipo: fecha = AAAA-MM-DD, numero y dinero = solo el número entero,
-si_no = "si" o "no", opciones = exactamente una de las opciones dadas, parrafo = texto completo y ordenado. Si algo no está en el documento, no pongas esa pregunta.
+si_no = "si" o "no", opciones = exactamente una de las opciones dadas, parrafo = texto completo y ordenado,
+tabla = lista de filas, cada fila una lista con un valor por columna en el orden de "columnas" (p. ej. [["Taller", "2026-03-01", "Ana"]]). Si algo no está en el documento, no pongas esa pregunta.
 Responde SOLO un JSON: {"titulo": "nombre del proyecto", "respuestas": {"<id>": "valor", ...}}`;
 async function llenarConIA(c, f, texto) {
   if (!c.env.MODULOS) throw new HttpError(503, 'La IA no está disponible en este momento');
   const ctx = await ctxOf(c);
   if (!ctx.modulos.includes('ai')) throw new HttpError(403, 'Activa el módulo IA para leer documentos con IA');
-  const preguntas = leer(f.secciones, []).filter(esPregunta).map((s) => ({ id: s.id, tipo: s.tipo, pregunta: s.titulo, ...(s.ayuda ? { ayuda: s.ayuda } : {}), ...(s.opciones?.length ? { opciones: s.opciones } : {}) }));
+  const preguntas = leer(f.secciones, []).filter((s) => esPregunta(s) && s.tipo !== 'imagenes').map((s) => ({ id: s.id, tipo: s.tipo, pregunta: s.titulo, ...(s.columnas ? { columnas: s.columnas } : {}), ...(s.ayuda ? { ayuda: s.ayuda } : {}), ...(s.opciones?.length ? { opciones: s.opciones } : {}) }));
   const pedido = `FORMATO «${f.nombre}» — preguntas:\n${JSON.stringify(preguntas)}\n\nDOCUMENTO:\n${texto.slice(0, 24000)}`;
   const r = await c.env.MODULOS.call(ctx, { method: 'POST', path: '/api/ai/generar', query: '', body: JSON.stringify({ instrucciones: INSTR_IMPORTAR, pedido, max: 6000, fuente: 'formatos' }) });
   const d = JSON.parse(typeof r.body === 'string' ? r.body : new TextDecoder().decode(r.body) || '{}');
@@ -286,11 +308,30 @@ export function routes(r) {
     const texto = await textoDeDocumento(await c.req.arrayBuffer());
     if (texto.length < 40) throw new HttpError(400, 'El documento casi no tiene texto');
     const ia = await llenarConIA(c, f, texto), secs = leer(f.secciones, []);
-    const resp = limpiarRespuestas(secs, ia.respuestas), titulo = cast('titulo', 'text', ia.titulo) || String(c.url.searchParams.get('nombre') || 'Proyecto').replace(/\.[a-z0-9]+$/i, '').slice(0, 200), t = Date.now();
+    const resp = limpiarRespuestas(secs, ia.respuestas, c.businessId), titulo = cast('titulo', 'text', ia.titulo) || String(c.url.searchParams.get('nombre') || 'Proyecto').replace(/\.[a-z0-9]+$/i, '').slice(0, 200), t = Date.now();
     const x = await c.env.DB.prepare(`INSERT INTO ro_formato_envios (business_id, distrito, formato_id, formato_nombre, secciones, titulo, respuestas, creado_por, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(c.businessId, d.clave, f.id, f.nombre, f.secciones, titulo, JSON.stringify(resp), c.session.user_id, t, t).run();
     await audit(c, `Pasó un documento de Word al formato ${f.nombre} con IA («${titulo}»)`, { modulo: MOD });
     return json({ id: x.meta.last_row_id, llenas: Object.keys(resp).length, preguntas: secs.filter(esPregunta).length }, 201);
+  });
+
+  /* Imágenes de los formatos: el club las sube; las ven el club y su distrito (si están en un formato del club) */
+  r.post('/api/formatos/imagenes', `manager:${MOD}`, async (c) => {
+    const f = await guardarArchivo(c, 'formatos', { max: 8 * 1024 * 1024 });
+    if (!f.mime.startsWith('image/')) { await c.env.FILES.delete(f.key); throw new HttpError(400, 'Sube una imagen (JPG, PNG o WebP)'); }
+    return json({ key: f.key }, 201);
+  });
+  r.get('/api/formatos/imagen', 'tenant', async (c) => {
+    const k = String(c.url.searchParams.get('k') || '');
+    if (!IMG_KEY.test(k)) throw new HttpError(404, 'Imagen no encontrada');
+    let ok = k.startsWith(`${c.businessId}/`);
+    if (!ok) {
+      const d = await distritoDe(c.env, c.businessId);
+      ok = d.es_distrito && !!(await one(c.env, 'SELECT 1 FROM ro_formato_envios WHERE distrito = ? AND business_id = ? AND respuestas LIKE ? LIMIT 1', d.clave, k.split('/')[0], `%${k}%`));
+    }
+    if (!ok) throw new HttpError(404, 'Imagen no encontrada');
+    const ext = k.split('.').pop().toLowerCase();
+    return servirArchivo(c, { key: k, mime: ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg', nombre: k.split('/').pop() });
   });
   r.get('/api/formatos', `tenant:${MOD}`, async (c) => {
     const { d, distritoId } = await negocioDistrito(c.env, c.businessId);
@@ -300,7 +341,7 @@ export function routes(r) {
         WHERE f.distrito = ? AND f.activo = 1 AND b.archived_at IS NULL ORDER BY f.updated_at DESC`, d.clave),
       all(c.env, 'SELECT id, formato_id, formato_nombre, titulo, estado, comentario, enviado_at, revisado_at, proyecto_id, updated_at FROM ro_formato_envios WHERE business_id = ? ORDER BY updated_at DESC LIMIT 200', c.businessId),
     ]);
-    return json({ es_distrito: d.es_distrito, formatos: formatos.map((f) => ({ ...f, preguntas: leer(f.secciones, []).filter(esPregunta).length, secciones: undefined })), envios });
+    return json({ es_distrito: d.es_distrito, formatos: formatos.map((f) => { const secciones = leer(f.secciones, []); return { ...f, preguntas: secciones.filter(esPregunta).length, secciones }; }), envios });
   });
   r.get('/api/formatos/encabezado', 'tenant', async (c) => {
     const { d, distritoId } = await negocioDistrito(c.env, c.businessId);
@@ -340,7 +381,7 @@ export function routes(r) {
     if (!EDITABLE.includes(e.estado)) throw new HttpError(409, 'Ya se envió al distrito: espera su revisión');
     const titulo = 'titulo' in b ? cast('titulo', 'text', b.titulo) : e.titulo;
     if (!titulo) throw new HttpError(400, 'Escribe el nombre del proyecto');
-    const resp = 'respuestas' in b ? limpiarRespuestas(e.secciones, b.respuestas) : e.respuestas;
+    const resp = 'respuestas' in b ? limpiarRespuestas(e.secciones, b.respuestas, c.businessId) : e.respuestas;
     await c.env.DB.prepare('UPDATE ro_formato_envios SET titulo = ?, respuestas = ?, updated_at = ? WHERE id = ?').bind(titulo, JSON.stringify(resp), Date.now(), e.id).run();
     return json({ ok: true });
   });
