@@ -273,6 +273,15 @@ export function routes(r) {
     const estados = Object.fromEntries(ESTADOS.map((k) => [k, out.filter((x) => x.estado === k).length]));
     return json({ rows: out, estados, selectores: [...sel].map(([titulo, o]) => ({ titulo, opciones: [...o] })) });
   });
+  // Feria de proyectos: los proyectos aprobados de los clubes, con todo su contenido para presentarlos (diapositivas o documento)
+  r.get('/api/distrito/feria', 'tenant', async (c) => {
+    const d = await distritoOError(c);
+    const rows = await all(c.env, `SELECT e.id, e.business_id, e.formato_nombre, e.titulo, e.secciones, e.respuestas, e.enviado_at, e.revisado_at, b.name club, COALESCE(k.programa, 'rotaract') programa
+      FROM ro_formato_envios e JOIN businesses b ON b.id = e.business_id LEFT JOIN ro_club_config k ON k.business_id = e.business_id
+      WHERE e.distrito = ? AND e.estado = 'aprobado' AND e.${EN_DISTRITO} ORDER BY e.revisado_at DESC LIMIT 300`, d.clave, ...enDistrito(c.env, d.codigo, d.programa));
+    return json({ rows: rows.map((x) => { const secciones = leer(x.secciones, []), respuestas = leer(x.respuestas, {});
+      return { id: x.id, club_id: x.business_id, club: conSigla(x.club, x.programa), titulo: x.titulo, formato_nombre: x.formato_nombre, secciones, respuestas, enviado_at: x.enviado_at, revisado_at: x.revisado_at, clases: clasesDe(secciones, respuestas) }; }) });
+  });
   r.get('/api/distrito/envios/:id', 'tenant', async (c) => json(await envioDelDistrito(c, await distritoOError(c), c.params.id)));
   r.post('/api/distrito/envios/:id/revisar', 'manager', async (c) => {
     const d = await distritoOError(c), e = await envioDelDistrito(c, d, c.params.id), b = await readJson(c.req);

@@ -16,7 +16,7 @@ DW.ready.then(async (me) => {
   //   equipo-distrito.html (Equipo distrital) · clubes-distrito.html (Cargos de la junta · Orden del día) · juegos-distrito.html (Juegos)
   const PAGINAS = {
     distrito: { url: '/staff/distrito.html', tabs: [['clubes', 'Clubes', 'bi-diagram-3'], ['anio', 'Año rotario', 'bi-bar-chart'], ['proyeccion', 'Proyección', 'bi-graph-up-arrow'], ['metas', 'Metas', 'bi-bullseye']] },
-    'impacto-distrito': { url: '/staff/impacto-distrito.html', titulo: 'Impacto', tabs: [['impacto', 'De los clubes', 'bi-people'], ['dproyectos', 'Del distrito', 'bi-star-fill'], ['formatos', 'Formatos', 'bi-file-earmark-text']] },
+    'impacto-distrito': { url: '/staff/impacto-distrito.html', titulo: 'Impacto', tabs: [['impacto', 'De los clubes', 'bi-people'], ['dproyectos', 'Del distrito', 'bi-star-fill'], ['feria', 'Feria de proyectos', 'bi-easel2'], ['formatos', 'Formatos', 'bi-file-earmark-text']] },
     'cobros-distrito': { url: '/staff/cobros-distrito.html', titulo: 'Cobros a los clubes', tabs: [['cuotas', 'Cuotas', 'bi-bank'], ['bonos', 'Bonos', 'bi-ticket-perforated'], ['myrotary', 'My Rotary', 'bi-globe2']] },
     'equipo-distrito': { url: '/staff/equipo-distrito.html', titulo: 'Equipo distrital', tabs: [['equipo', 'Equipo', 'bi-people']] },
     'clubes-distrito': { url: '/staff/clubes-distrito.html', titulo: 'Para los clubes', tabs: [['cargos', 'Cargos de la junta', 'bi-person-badge'], ['orden', 'Orden del día', 'bi-list-ol']] },
@@ -643,6 +643,97 @@ DW.ready.then(async (me) => {
 
 
 
+
+  /* ---------- Feria de proyectos: los proyectos aprobados en grande, para presentarlos como diapositivas o como documento ---------- */
+  const lst = (v) => { if (Array.isArray(v)) return v; try { const x = JSON.parse(v || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } };
+  const imgF = (k) => `/api/formatos/imagen?k=${encodeURIComponent(k)}`;
+  const fotosDe = (x) => x.secciones.filter((q) => q.tipo === 'imagenes').flatMap((q) => lst(x.respuestas[q.id]));
+  let feria = [], feriaF = '';
+  async function pintarFeria() {
+    view.innerHTML = '<div class="dw-card text-body-secondary">Cargando…</div>';
+    feria = (await api('/api/distrito/feria')).rows;
+    const areas = [...new Set(feria.map((x) => x.clases?.['Área de interés']).filter(Boolean))];
+    const lista = feria.filter((x) => !feriaF || x.clases?.['Área de interés'] === feriaF);
+    view.innerHTML = `<div class="ro-feria-h"><div><div class="small text-uppercase fw-semibold opacity-75">${esc(nombreD)}</div><h2 class="mb-1">Feria de proyectos</h2><div class="opacity-75">${feria.length} ${feria.length === 1 ? 'proyecto aprobado' : 'proyectos aprobados'} de ${new Set(feria.map((x) => x.club_id)).size} clubes</div></div><i class="bi bi-easel2"></i></div>
+      ${areas.length > 1 ? `<div class="d-flex flex-wrap gap-2 mb-3">${[['', 'Todas las áreas'], ...areas.map((a) => [a, a])].map(([v, l]) => `<button type="button" class="btn btn-sm rounded-pill ${v === feriaF ? 'btn-primary' : 'btn-outline-secondary'}" data-farea="${esc(v)}">${esc(l)}</button>`).join('')}</div>` : ''}
+      ${lista.length ? `<div class="ro-feria">${lista.map((x) => { const f = fotosDe(x)[0];
+        return `<article class="ro-fcard"><div class="ro-fcard__img" style="${f ? `background-image:url('${imgF(f.k)}')` : ''}">${f ? '' : '<i class="bi bi-globe-americas"></i>'}<img class="ro-fcard__logo" src="/api/distrito/clubes/${encodeURIComponent(x.club_id)}/logo" alt="" loading="lazy"></div>
+          <div class="p-3 d-flex flex-column gap-2 flex-grow-1"><div class="small fw-semibold" style="color:var(--dw-p)">${esc(x.club)}</div><h3 class="h5 mb-0">${esc(x.titulo)}</h3>
+            <div class="d-flex flex-wrap gap-1">${Object.values(x.clases || {}).map((v) => `<span class="badge rounded-pill text-bg-light border">${esc(v)}</span>`).join('')}</div>
+            <div class="d-flex gap-2 mt-auto pt-2"><button class="btn btn-primary flex-grow-1" data-fpres="${x.id}"><i class="bi bi-play-fill me-1"></i>Presentar</button><button class="btn btn-outline-primary" data-fdoc="${x.id}"><i class="bi bi-file-earmark-text me-1"></i>Documento</button></div></div></article>`; }).join('')}</div>`
+        : `<div class="dw-card">${window.App.empty('bi-easel2', 'Aún no hay proyectos aprobados. Cuando apruebes los que presentan los clubes (pestaña «De los clubes»), aparecen aquí para la feria.')}</div>`}`;
+    view.onclick = (e) => {
+      const a = e.target.closest('[data-farea]'); if (a) { feriaF = a.dataset.farea; return pintarFeria(); }
+      const p = e.target.closest('[data-fpres]'); if (p) return presentar(feria.find((x) => String(x.id) === p.dataset.fpres), 'pres');
+      const d = e.target.closest('[data-fdoc]'); if (d) return presentar(feria.find((x) => String(x.id) === d.dataset.fdoc), 'doc');
+    };
+  }
+  // Diapositivas a partir del formato: portada, una por sección (las largas se parten), tablas y fotos aparte, y cierre
+  function diapositivas(x, e) {
+    const val = (q, v) => (q.tipo === 'dinero' ? C.money(Number(v) || 0) : q.tipo === 'fecha' ? F.fechaLarga(v) : q.tipo === 'si_no' ? (v === 'si' ? 'Sí' : 'No') : q.tipo === 'numero' ? C.num(Number(v) || 0) : v);
+    const out = [`<div class="ro-sl ro-sl--port"><div class="ro-sl__logos">${e.logo ? `<img src="${esc(e.logo)}" alt="">` : ''}<img src="/api/distrito/clubes/${encodeURIComponent(x.club_id)}/logo" alt=""></div>
+      <div class="ro-sl__k">${esc(x.club)} · Feria de proyectos</div><h1>${esc(x.titulo)}</h1><div class="d-flex flex-wrap gap-2 justify-content-center">${Object.values(x.clases || {}).map((v) => `<span class="ro-sl__chip">${esc(v)}</span>`).join('')}</div></div>`];
+    let grupo = { t: x.formato_nombre || 'El proyecto', items: [] };
+    const cerrar = () => {
+      const cortas = grupo.items.filter((i) => i.k === 'c'), largas = grupo.items.filter((i) => i.k === 'l');
+      for (let j = 0; j < cortas.length; j += 6) out.push(`<div class="ro-sl"><div class="ro-sl__k">${esc(grupo.t)}</div><div class="ro-sl__datos">${cortas.slice(j, j + 6).map((i) => `<div><small>${esc(i.q)}</small><b>${esc(i.v)}</b></div>`).join('')}</div></div>`);
+      largas.forEach((i) => out.push(`<div class="ro-sl"><div class="ro-sl__k">${esc(grupo.t)}</div><h2>${esc(i.q)}</h2><div class="ro-sl__txt">${esc(i.v).replace(/\n/g, '<br>')}</div></div>`));
+      grupo.items.filter((i) => i.k === 't').forEach((i) => out.push(`<div class="ro-sl"><div class="ro-sl__k">${esc(grupo.t)}</div><h2>${esc(i.q)}</h2><table class="ro-sl__tb"><thead><tr>${i.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${i.v.map((f) => `<tr>${i.cols.map((_, j) => `<td>${esc(f[j] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`));
+      grupo.items.filter((i) => i.k === 'i').forEach((i) => i.v.forEach((f) => out.push(`<div class="ro-sl ro-sl--foto"><img src="${imgF(f.k)}" alt="${esc(f.t || '')}"><div class="ro-sl__pie"><b>${esc(i.q)}</b>${f.t ? ` · ${esc(f.t)}` : ''}</div></div>`)));
+    };
+    for (const q of x.secciones) {
+      if (q.tipo === 'seccion') { cerrar(); grupo = { t: q.titulo, items: [] }; continue; }
+      if (q.tipo === 'nota') continue;
+      const v = x.respuestas[q.id]; if (v == null || v === '') continue;
+      if (q.tipo === 'tabla') { const f = lst(v); if (f.length) grupo.items.push({ k: 't', q: q.titulo, cols: q.columnas || [], v: f }); }
+      else if (q.tipo === 'imagenes') { const f = lst(v); if (f.length) grupo.items.push({ k: 'i', q: q.titulo, v: f }); }
+      else { const t = String(val(q, v)); grupo.items.push({ k: q.tipo === 'parrafo' || t.length > 90 ? 'l' : 'c', q: q.titulo, v: t }); }
+    }
+    cerrar();
+    out.push(`<div class="ro-sl ro-sl--port"><img class="ro-sl__fin" src="/api/distrito/clubes/${encodeURIComponent(x.club_id)}/logo" alt=""><h1>¡Gracias!</h1><div class="ro-sl__k">${esc(x.club)} · ${esc(x.titulo)}</div></div>`);
+    return out;
+  }
+  // Pantalla completa: diapositivas (flechas, clic o deslizar) o el documento formal; se cambia entre los dos sin salir
+  async function presentar(x, modo) {
+    if (!x) return;
+    F.css();
+    const e = await F.encabezado(), slides = diapositivas(x, e);
+    let i = 0;
+    const ov = document.createElement('div'); ov.className = 'ro-pres'; ov.tabIndex = 0; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', `Presentación: ${x.titulo}`);
+    document.body.appendChild(ov); document.body.style.overflow = 'hidden';
+    const pintarP = () => {
+      ov.innerHTML = modo === 'pres'
+        ? `<div class="ro-pres__s" data-zona>${slides[i]}</div><div class="ro-pres__prog"><span style="width:${((i + 1) / slides.length) * 100}%"></span></div>`
+        : `<div class="ro-pres__doc"><div class="fmt-fondo">${F.hoja(e, { ...x, estado: 'aprobado' }, 'ver')}</div></div>`;
+      ov.insertAdjacentHTML('beforeend', `<div class="ro-pres__bar">${modo === 'pres' ? `<button data-pv aria-label="Anterior" ${i ? '' : 'disabled'}><i class="bi bi-chevron-left"></i></button><span>${i + 1} / ${slides.length}</span><button data-pn aria-label="Siguiente" ${i < slides.length - 1 ? '' : 'disabled'}><i class="bi bi-chevron-right"></i></button><span class="sep"></span>` : ''}
+        <button data-pm title="${modo === 'pres' ? 'Ver el documento' : 'Ver como presentación'}">${modo === 'pres' ? '<i class="bi bi-file-earmark-text"></i> Documento' : '<i class="bi bi-easel2"></i> Presentación'}</button>
+        <button data-pf title="Pantalla completa" aria-label="Pantalla completa"><i class="bi bi-arrows-fullscreen"></i></button><button data-px title="Salir (Esc)" aria-label="Salir"><i class="bi bi-x-lg"></i></button></div>`);
+    };
+    const ir = (n) => { if (modo !== 'pres') return; const j = Math.max(0, Math.min(slides.length - 1, i + n)); if (j !== i) { i = j; pintarP(); } };
+    const salir = () => { document.removeEventListener('keydown', tecla); if (document.fullscreenElement) document.exitFullscreen?.(); ov.remove(); document.body.style.overflow = ''; };
+    const tecla = (ev) => {
+      if (ev.key === 'Escape' && !document.fullscreenElement) return salir();
+      if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(ev.key)) { ev.preventDefault(); ir(1); }
+      else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(ev.key)) { ev.preventDefault(); ir(-1); }
+      else if (ev.key === 'f' || ev.key === 'F') ov.requestFullscreen?.();
+    };
+    document.addEventListener('keydown', tecla);
+    ov.onclick = (ev) => {
+      const b = ev.target.closest('button');
+      if (b?.dataset.px != null) return salir();
+      if (b?.dataset.pf != null) return document.fullscreenElement ? document.exitFullscreen() : ov.requestFullscreen?.();
+      if (b?.dataset.pm != null) { modo = modo === 'pres' ? 'doc' : 'pres'; return pintarP(); }
+      if (b?.dataset.pv != null) return ir(-1);
+      if (b?.dataset.pn != null) return ir(1);
+      if (modo === 'pres' && ev.target.closest('[data-zona]')) ir(ev.clientX > window.innerWidth / 3 ? 1 : -1);
+    };
+    let x0 = null;
+    ov.addEventListener('touchstart', (ev) => { x0 = ev.touches[0].clientX; }, { passive: true });
+    ov.addEventListener('touchend', (ev) => { if (x0 == null) return; const dx = ev.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) ir(dx < 0 ? 1 : -1); x0 = null; });
+    pintarP(); ov.focus();
+    ov.requestFullscreen?.().catch(() => {});
+  }
+
   /* ---------- Proyectos del distrito: el distrito los crea y los clubes se unen ---------- */
   const DP_EST = { convocatoria: ['soon', 'Abierto a clubes'], en_curso: ['ok', 'En curso'], finalizado: ['free', 'Finalizado'], cancelado: ['bad', 'Cancelado'] };
   let dps = [];
@@ -773,6 +864,7 @@ DW.ready.then(async (me) => {
     bonos: 'Bonos, boletas o rifas del distrito repartidos entre los clubes: cuántos le tocan a cada club, cuántos vendió y cuánto pagó.',
     myrotary: 'Las cuotas de Rotary International se pagan en my.rotary.org. Aquí pides el pago del año rotario y cada club sube su comprobante para que lo revises.',
     equipo: 'El equipo distrital del año rotario. Cada persona es socia de un club del distrito; búscala por club, nombre, cédula o ID de My Rotary. Desde aquí se expiden sus certificados.',
+    feria: 'La Feria de proyectos: aquí llegan los proyectos de los clubes que el distrito aprobó. Ábrelos en grande y preséntalos como diapositivas (pasan con las flechas) o como el documento completo.',
     dproyectos: 'Proyectos que organiza el distrito y a los que se unen los clubes. Cada club que se une lo recibe en su Impacto para manejar tareas, finanzas y beneficiarios.',
     impacto: 'Proyectos de los clubes: lo que cada club presenta al distrito con sus formatos. Revisa, aprueba o devuelve con comentarios.',
     impacto_viejo: 'Los proyectos que presentan los clubes al distrito con sus formatos: revisa, aprueba o devuelve con comentarios.',
@@ -799,12 +891,31 @@ DW.ready.then(async (me) => {
     if (tab === 'bonos') return pintarBonos();
     if (tab === 'proyeccion') return pintarProyeccion();
     if (tab === 'dproyectos') return pintarDP();
+    if (tab === 'feria') return pintarFeria();
     if (tab === 'myrotary') return pintarMyRotary();
     return tab === 'anio' ? pintarAnio() : pintarClubes();
   }
   async function cargar() { t = await api(`/api/distrito/tablero${anio ? `?anio=${anio}` : ''}`); anio = t.anio; pintar(); }
 
-  document.head.insertAdjacentHTML('beforeend', `<style>.ro-dpcard[role=button]{cursor:pointer}.ro-dpcard[role=button]:hover{border-color:var(--dw-p)}.ro-oi-n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--dw-p);color:#fff;font-weight:700;font-size:.8rem;flex:none}
+  document.head.insertAdjacentHTML('beforeend', `<style>.ro-feria-h{display:flex;align-items:center;gap:16px;padding:22px 26px;border-radius:20px;margin-bottom:16px;color:#fff;background:linear-gradient(135deg,#9B0F5C,#5b1170 60%,#3E0B63)}.ro-feria-h h2{font-weight:800}.ro-feria-h>i{margin-left:auto;font-size:3rem;opacity:.35}
+    .ro-feria{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}.ro-fcard{display:flex;flex-direction:column;border-radius:18px;overflow:hidden;border:1px solid var(--bs-border-color);background:var(--bs-body-bg);box-shadow:0 6px 20px rgba(0,0,0,.06)}
+    .ro-fcard__img{position:relative;height:190px;background:linear-gradient(135deg,rgba(var(--dw-p-rgb),.85),#3E0B63) center/cover no-repeat;display:grid;place-items:center;color:rgba(255,255,255,.5);font-size:3.2rem}
+    .ro-fcard__logo{position:absolute;left:12px;bottom:10px;height:40px;max-width:60%;object-fit:contain;background:rgba(255,255,255,.92);padding:4px 8px;border-radius:10px}
+    .ro-pres{position:fixed;inset:0;z-index:2000;background:radial-gradient(circle at 80% 10%,rgba(247,168,27,.18),transparent 35%),linear-gradient(135deg,#7a0d4b,#3E0B63);color:#fff;display:flex;flex-direction:column;outline:none}
+    .ro-pres__s{flex:1;display:flex;align-items:center;justify-content:center;padding:4vh 6vw 12vh;overflow:hidden;cursor:pointer}.ro-pres__doc{flex:1;overflow:auto;padding:3vh 2vw 12vh;background:#e9e7ee}
+    .ro-pres__prog{position:absolute;left:0;right:0;top:0;height:4px;background:rgba(255,255,255,.15)}.ro-pres__prog span{display:block;height:100%;background:#F7A81B;transition:width .3s}
+    .ro-pres__bar{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:99px;background:rgba(20,10,30,.75);backdrop-filter:blur(6px);font-size:.9rem}
+    .ro-pres__bar button{border:0;background:none;color:#fff;padding:6px 10px;border-radius:99px}.ro-pres__bar button:hover:not([disabled]){background:rgba(255,255,255,.15)}.ro-pres__bar button[disabled]{opacity:.35}.ro-pres__bar .sep{width:1px;height:20px;background:rgba(255,255,255,.25);margin:0 4px}
+    .ro-sl{width:min(1100px,100%);animation:roSl .35s ease}.ro-sl h1{font-size:clamp(2rem,5vw,4rem);font-weight:800;line-height:1.05;margin:12px 0 18px}.ro-sl h2{font-size:clamp(1.5rem,3.2vw,2.6rem);font-weight:800;margin:6px 0 16px}
+    .ro-sl__k{text-transform:uppercase;letter-spacing:.08em;font-weight:700;font-size:clamp(.8rem,1.4vw,1rem);color:#F7A81B}
+    .ro-sl--port{text-align:center}.ro-sl__logos{display:flex;gap:28px;justify-content:center;align-items:center;margin-bottom:18px}.ro-sl__logos img,.ro-sl__fin{height:clamp(50px,9vh,90px);max-width:40vw;object-fit:contain;background:#fff;border-radius:14px;padding:8px 14px}
+    .ro-sl__chip{padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.14);font-weight:600}
+    .ro-sl__datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:14px}.ro-sl__datos>div{padding:16px 18px;border-radius:16px;background:rgba(255,255,255,.1)}.ro-sl__datos small{display:block;opacity:.75;font-size:clamp(.8rem,1.3vw,1rem)}.ro-sl__datos b{font-size:clamp(1.2rem,2.4vw,1.9rem)}
+    .ro-sl__txt{font-size:clamp(1.05rem,2.1vw,1.6rem);line-height:1.45;max-height:62vh;overflow:auto}
+    .ro-sl__tb{width:100%;border-collapse:collapse;font-size:clamp(.9rem,1.6vw,1.2rem)}.ro-sl__tb th{background:rgba(247,168,27,.9);color:#2b1036;padding:10px 12px;text-align:left}.ro-sl__tb td{padding:9px 12px;border-bottom:1px solid rgba(255,255,255,.2)}
+    .ro-sl--foto{text-align:center}.ro-sl--foto img{max-width:100%;max-height:72vh;border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.4)}.ro-sl__pie{margin-top:12px;font-size:clamp(.95rem,1.7vw,1.3rem)}
+    @keyframes roSl{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.ro-sl{animation:none}}
+    .ro-dpcard[role=button]{cursor:pointer}.ro-dpcard[role=button]:hover{border-color:var(--dw-p)}.ro-oi-n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--dw-p);color:#fff;font-weight:700;font-size:.8rem;flex:none}
     .ro-nota{display:flex;gap:8px;align-items:flex-start;padding:8px 12px;border-radius:12px;background:rgba(var(--dw-p-rgb),.06);font-size:.84rem}.ro-nota>i{color:var(--dw-p);margin-top:1px}
     .ro-bsoc{max-height:52vh;overflow:auto;display:grid;gap:4px}.ro-bsoc__i{display:flex;align-items:center;gap:10px;text-align:left;padding:8px;border:1px solid var(--bs-border-color);border-radius:12px;background:none;color:inherit}.ro-bsoc__i:hover{border-color:var(--dw-p);background:rgba(var(--dw-p-rgb),.05)}
     .ro-pitem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 4px;border:0;border-bottom:1px solid var(--bs-border-color);background:none;color:inherit}.ro-pitem:last-child{border-bottom:0}button.ro-pitem:not([disabled]):hover{background:rgba(var(--dw-p-rgb),.05)}

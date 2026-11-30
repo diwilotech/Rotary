@@ -513,6 +513,8 @@ export default async function ({ check, newBusiness, newMember }) {
     && (await A.app(`/api/formatos/envios/${fe.data.id}/enviar`, { method: 'POST' })).status === 200);
   check('Formatos: crear el proyecto antes de aprobarlo no (409)', (await A.app(`/api/formatos/envios/${fe.data.id}/proyecto`, { method: 'POST' })).status === 409);
   const apr = await D.app(`/api/distrito/envios/${fe.data.id}/revisar`, { method: 'POST', body: { estado: 'aprobado', comentario: '¡Adelante!' } });
+  const fer = (await D.app('/api/distrito/feria')).data.rows.find((x) => x.id === fe.data.id);
+  check('Feria de proyectos: el aprobado llega con su contenido para presentarlo; un club no entra (403)', apr.status === 200 && !!fer && fer.secciones.length > 5 && fer.club.startsWith('RTC ') && (await A.app('/api/distrito/feria')).status === 403);
   const iap = (await D.app('/api/distrito/impacto')).data, iax = iap.rows.find((x) => x.id === fe.data.id);
   check('Impacto del distrito: aprobado, con su clasificación y los selectores del distrito', iax?.estado === 'aprobado' && iax.clases['Área de interés'] === 'Medio ambiente' && iax.clases['Tipo de proyecto'] === 'Del club'
     && iap.selectores.some((x) => x.titulo === 'Avenida de servicio' && x.opciones.includes('Servicio internacional')), JSON.stringify(iax));
