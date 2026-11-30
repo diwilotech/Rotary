@@ -50,9 +50,9 @@ export function routes(r) {
   });
   r.get('/api/distrito/personas', 'tenant', async (c) => {
     const d = await distritoOError(c);
-    const rows = await all(c.env, `SELECT s.id, s.nombre, s.email, s.cargo, s.business_id, b.name club, COALESCE(k.programa, 'rotaract') programa FROM ro_socios s JOIN businesses b ON b.id = s.business_id
+    const rows = await all(c.env, `SELECT s.id, s.nombre, s.email, s.cargo, s.documento, s.myrotary_id, s.fecha_ingreso, s.activado_at, s.business_id, b.name club, COALESCE(k.programa, 'rotaract') programa FROM ro_socios s JOIN businesses b ON b.id = s.business_id
       LEFT JOIN ro_club_config k ON k.business_id = s.business_id WHERE s.${EN_DISTRITO} AND s.estado IN ('activo', 'aspirante') ORDER BY b.name, s.nombre LIMIT 3000`, ...enDistrito(c.env, d.codigo, d.programa));
-    return json({ rows: rows.map((s) => ({ id: s.id, nombre: s.nombre, correo: s.email, cargo: s.cargo, club: conSigla(s.club, s.programa) })) });
+    return json({ rows: rows.map((s) => ({ id: s.id, nombre: s.nombre, correo: s.email, cargo: s.cargo, documento: s.documento, myrotary_id: s.myrotary_id, fecha_ingreso: s.fecha_ingreso, activado: !!s.activado_at, club_id: s.business_id, club: conSigla(s.club, s.programa) })) });
   });
   const datosMiembro = async (c, d, b, viejo) => {
     const cargo = cast('cargo', 'text', b.cargo ?? viejo?.cargo);

@@ -334,7 +334,11 @@ export default async function ({ check, newBusiness, newMember }) {
     && (await D.app('/api/distrito/proyeccion')).data.items.some((x) => x.id === piA.data.id && x.tipo === 'proyecto')
     && (await D.app('/api/distrito/proyeccion', { method: 'POST', body: { anio: pyA.anio, concepto: 'x', monto: 1, mes: `${pyA.anio}-01` } })).status === 400
     && (await A.app('/api/distrito/proyeccion')).status === 403);
-  const myq = await D.app('/api/distrito/myrotary', { method: 'POST', body: { nombre: 'Cuotas RI prueba', valor_socio: 34.5, moneda: 'USD' } });
+  const myt = await D.app('/api/distrito/myrotary', { method: 'POST', body: { periodo: '2026-2027', modo: 'total', valor_socio: 120, moneda: 'USD' } });
+  const mytA = (await A.app('/api/club/myrotary')).data.rows.find((x) => x.id === myt.data.id);
+  check('My Rotary: valor total por club (no se multiplica), nombre por año rotario; periodo inválido 400', mytA?.esperado === 120 && mytA?.nombre === 'My Rotary 2026-2027'
+    && (await D.app('/api/distrito/myrotary', { method: 'POST', body: { periodo: 'julio' } })).status === 400, JSON.stringify(mytA));
+  const myq = await D.app('/api/distrito/myrotary', { method: 'POST', body: { periodo: '2026-2027', valor_socio: 34.5, moneda: 'USD' } });
   const mya = (await A.app('/api/club/myrotary')).data.rows.find((x) => x.id === myq.data.id);
   const myc = await A.app(`/api/club/myrotary/${myq.data.id}/comprobante?nombre=recibo.png&monto=69`, { method: 'POST', body: PNGF, headers: raw });
   const myd = (await D.app('/api/distrito/myrotary')).data.rows.find((x) => x.id === myq.data.id)?.clubes.find((x) => x.club_id === A.id);

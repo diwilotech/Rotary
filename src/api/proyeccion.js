@@ -28,8 +28,9 @@ function camposItem(b, parcial) {
 }
 function camposCobro(b, parcial) {
   const o = {};
-  if (!parcial || 'nombre' in b) { o.nombre = cast('nombre', 'text', b.nombre); if (!o.nombre) throw new HttpError(400, 'Escribe el nombre'); }
-  if ('periodo' in b) o.periodo = cast('periodo', 'text', b.periodo) || null;
+  if ('periodo' in b) { o.periodo = cast('periodo', 'text', b.periodo) || null; if (o.periodo && !/^\d{4}-\d{4}$/.test(o.periodo)) throw new HttpError(400, 'El periodo es el año rotario, p. ej. 2026-2027'); }
+  if (!parcial || 'nombre' in b) o.nombre = cast('nombre', 'text', b.nombre) || `My Rotary ${o.periodo || ''}`.trim();
+  if (!parcial || 'modo' in b) o.modo = b.modo === 'total' ? 'total' : 'por_socio';
   if ('valor_socio' in b) { const n = Number(b.valor_socio); o.valor_socio = b.valor_socio === '' || b.valor_socio == null ? null : Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : (() => { throw new HttpError(400, 'Valor por socio no válido'); })(); }
   if ('moneda' in b) o.moneda = ['USD', 'COP'].includes(b.moneda) ? b.moneda : 'USD';
   if ('vence' in b) o.vence = b.vence ? cast('vence', 'date', b.vence) : null;
@@ -39,6 +40,8 @@ function camposCobro(b, parcial) {
 const rango = (anio) => [`${anio}-07-01`, `${anio + 1}-06-30`];
 const enAnio = "(COALESCE(p.fecha_inicio, p.fecha_fin) IS NULL OR COALESCE(p.fecha_inicio, p.fecha_fin) BETWEEN ? AND ? OR (p.fecha_inicio <= ? AND COALESCE(p.fecha_fin, p.fecha_inicio) >= ?))";
 const compPublico = (x) => ({ id: x.id, fecha: x.fecha, monto: x.monto, socios: x.socios, estado: x.estado, nota: x.nota, archivo: x.archivo_key ? `/api/myrotary/comprobantes/${x.id}/archivo` : null, archivo_nombre: x.archivo_nombre, created_at: x.created_at });
+// Lo que le toca a un club: valor × socios (por socio) o el valor tal cual (total del club)
+const esperadoDe = (q, socios) => (q.valor_socio == null ? null : q.modo === 'total' ? q.valor_socio : Math.round(q.valor_socio * socios * 100) / 100);
 const estadoClub = (cs) => (cs.some((x) => x.estado === 'aprobado') ? 'aprobado' : cs.some((x) => x.estado === 'enviado') ? 'enviado' : cs.length ? 'rechazado' : 'pendiente');
 
 export function routes(r) {
@@ -90,14 +93,14 @@ export function routes(r) {
     const comps = cobros.length ? await all(c.env, `SELECT * FROM ro_myrotary_comprobantes WHERE cobro_id IN (${cobros.map(() => '?').join(',')}) ORDER BY created_at DESC`, ...cobros.map((x) => x.id)) : [];
     return json({ rows: cobros.map((q) => {
       const por = clubes.map((k) => { const cs = comps.filter((x) => x.cobro_id === q.id && x.club_id === k.id).map(compPublico), socios = soc.find((x) => x.business_id === k.id)?.n || 0;
-        return { club_id: k.id, club: k.name, socios, esperado: q.valor_socio != null ? Math.round(q.valor_socio * socios * 100) / 100 : null, comprobantes: cs, estado: estadoClub(cs) }; });
+        return { club_id: k.id, club: k.name, socios, esperado: esperadoDe(q, socios), comprobantes: cs, estado: estadoClub(cs) }; });
       return { ...q, clubes: por, aprobados: por.filter((x) => x.estado === 'aprobado').length, enviados: por.filter((x) => x.estado === 'enviado').length };
     }) });
   });
   r.post('/api/distrito/myrotary', 'manager', async (c) => {
     const d = await distritoOError(c), o = camposCobro(await readJson(c.req), false), t = Date.now();
-    const x = await c.env.DB.prepare('INSERT INTO ro_myrotary_cobros (business_id, distrito, nombre, periodo, valor_socio, moneda, vence, instrucciones, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(c.businessId, d.clave, o.nombre, o.periodo || null, o.valor_socio ?? null, o.moneda || 'USD', o.vence || null, o.instrucciones || null, t, t).run();
+    const x = await c.env.DB.prepare('INSERT INTO ro_myrotary_cobros (business_id, distrito, nombre, periodo, modo, valor_socio, moneda, vence, instrucciones, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(c.businessId, d.clave, o.nombre, o.periodo || null, o.modo, o.valor_socio ?? null, o.moneda || 'USD', o.vence || null, o.instrucciones || null, t, t).run();
     await audit(c, `Creó el pago a My Rotary «${o.nombre}»`, { modulo: 'distrito' });
     return json({ id: x.meta.last_row_id }, 201);
   });
@@ -130,13 +133,13 @@ export function routes(r) {
     const d = await distritoDe(c.env, c.businessId);
     if (d.es_distrito) return json({ rows: [] });
     const [cobros, soc] = await Promise.all([
-      all(c.env, 'SELECT id, nombre, periodo, valor_socio, moneda, vence, instrucciones FROM ro_myrotary_cobros WHERE distrito = ? ORDER BY COALESCE(vence, \'9999\'), created_at DESC', d.clave),
+      all(c.env, 'SELECT id, nombre, periodo, modo, valor_socio, moneda, vence, instrucciones FROM ro_myrotary_cobros WHERE distrito = ? ORDER BY COALESCE(vence, \'9999\'), created_at DESC', d.clave),
       one(c.env, `SELECT COUNT(*) n FROM ro_socios WHERE business_id = ? AND ${PAGA_CUOTA}`, c.businessId),
     ]);
     const comps = cobros.length ? await all(c.env, `SELECT * FROM ro_myrotary_comprobantes WHERE club_id = ? AND cobro_id IN (${cobros.map(() => '?').join(',')}) ORDER BY created_at DESC`, c.businessId, ...cobros.map((x) => x.id)) : [];
     const socios = soc?.n || 0;
     return json({ socios, rows: cobros.map((q) => { const cs = comps.filter((x) => x.cobro_id === q.id).map(compPublico);
-      return { ...q, socios, esperado: q.valor_socio != null ? Math.round(q.valor_socio * socios * 100) / 100 : null, comprobantes: cs, estado: estadoClub(cs) }; }) });
+      return { ...q, socios, esperado: esperadoDe(q, socios), comprobantes: cs, estado: estadoClub(cs) }; }) });
   });
   r.post('/api/club/myrotary/:id/comprobante', 'manager:cajas', async (c) => {
     const d = await distritoDe(c.env, c.businessId), sp = c.url.searchParams;

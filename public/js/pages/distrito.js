@@ -17,7 +17,7 @@ DW.ready.then(async (me) => {
   const PAGINAS = {
     distrito: { url: '/staff/distrito.html', tabs: [['clubes', 'Clubes', 'bi-diagram-3'], ['anio', 'Año rotario', 'bi-bar-chart'], ['proyeccion', 'Proyección', 'bi-graph-up-arrow'], ['metas', 'Metas', 'bi-bullseye']] },
     'impacto-distrito': { url: '/staff/impacto-distrito.html', titulo: 'Impacto', tabs: [['impacto', 'Proyectos', 'bi-globe-americas'], ['formatos', 'Formatos', 'bi-file-earmark-text']] },
-    'cobros-distrito': { url: '/staff/cobros-distrito.html', titulo: 'Cobros a los clubes', tabs: [['cuotas', 'Cuotas', 'bi-bank'], ['bonos', 'Bonos', 'bi-ticket-perforated'], ['myrotary', 'Pago a My Rotary', 'bi-globe2']] },
+    'cobros-distrito': { url: '/staff/cobros-distrito.html', titulo: 'Cobros a los clubes', tabs: [['cuotas', 'Cuotas', 'bi-bank'], ['bonos', 'Bonos', 'bi-ticket-perforated'], ['myrotary', 'My Rotary', 'bi-globe2']] },
     'equipo-distrito': { url: '/staff/equipo-distrito.html', titulo: 'Equipo distrital', tabs: [['equipo', 'Equipo', 'bi-people']] },
     'clubes-distrito': { url: '/staff/clubes-distrito.html', titulo: 'Para los clubes', tabs: [['cargos', 'Cargos de la junta', 'bi-person-badge'], ['orden', 'Orden del día', 'bi-list-ol']] },
     'juegos-distrito': { url: '/staff/juegos-distrito.html', titulo: 'Juegos del distrito', tabs: [['juegos', 'Retos y ranking', 'bi-controller']] },
@@ -473,17 +473,55 @@ DW.ready.then(async (me) => {
           <div class="flex-grow-1 min-w-0"><b>${esc(k.nombre)}</b><div class="small text-body-secondary">${k.tipo === 'servicio' ? `Servicio · ${esc(k.cargo || '')}` : `Reconocimiento · ${esc(k.titulo || '')}`}${k.club ? ` · ${esc(k.club)}` : ''} · ${C.day(k.fecha)}${k.correo ? '' : ' · <span class="text-warning-emphasis">sin correo: no le saldrá en «Lo tuyo»</span>'}</div></div>
           <a class="btn btn-sm btn-light" href="/api/distrito/certificados/${k.id}" target="_blank" rel="noopener"><i class="bi bi-printer me-1"></i>Ver / PDF</a>${M ? `<button class="btn btn-sm btn-light" data-kdel="${k.id}" aria-label="Borrar"><i class="bi bi-trash"></i></button>` : ''}</div>`).join('')}</div>`
         : '<div class="dw-card small text-body-secondary">Aún no hay certificados este año.</div>'}`;
-    const optsPersonas = async () => { personas ||= (await api('/api/distrito/personas')).rows; return [['', 'Otra persona (escribir abajo)'], ...personas.map((p) => [p.id, `${p.nombre}${p.cargo ? ` · ${p.cargo}` : ''}`, p.club])]; };
+    // Buscador de socios de TODOS los clubes del distrito: por club y por nombre, cédula o ID de My Rotary. Resuelve el socio, 'otro' o null.
+    const buscarSocio = async (titulo) => {
+      personas ||= (await api('/api/distrito/personas')).rows;
+      const clubs = [...new Map(personas.map((p) => [p.club_id, p.club])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
+      return new Promise((resolve) => {
+        let hecho = false;
+        const { el, m } = modal(`<div class="modal-header border-0 pb-0"><h2 class="modal-title h5">${esc(titulo)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+          <div class="modal-body"><p class="small text-body-secondary">Las personas del equipo distrital son socios de los clubes del distrito. Elige el club o busca en todos por <b>nombre</b>, <b>cédula</b> o <b>ID de My Rotary</b>.</p>
+            <div class="d-flex gap-2 flex-wrap mb-2"><select class="form-select" style="max-width:260px" data-bclub><option value="">Todos los clubes (${personas.length} socios)</option>${clubs.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')}</select>
+              <input class="form-control flex-grow-1" style="min-width:200px" data-bq placeholder="Nombre, cédula o ID de My Rotary" autocomplete="off"></div>
+            <div class="ro-bsoc" data-blist></div>
+            <button type="button" class="btn btn-link px-0 mt-2" data-botro><i class="bi bi-pencil me-1"></i>No es socio de un club del distrito: escribir a mano</button></div>`, { size: 'modal-lg' });
+        const sin = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const pintarL = () => {
+          const club = el.querySelector('[data-bclub]').value, q = sin(el.querySelector('[data-bq]').value.trim());
+          const r = personas.filter((p) => (!club || p.club_id === club) && (!q || [p.nombre, p.documento, p.myrotary_id, p.correo].some((v) => sin(v).includes(q)))).slice(0, 80);
+          el.querySelector('[data-blist]').innerHTML = r.map((p) => `<button type="button" class="ro-bsoc__i" data-bp="${p.id}"><span class="ro-av" style="width:36px;height:36px;font-size:13px">${esc(RO.initials(p.nombre))}</span>
+            <span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(p.nombre)}</b><span class="small text-body-secondary">${[p.club, p.cargo, p.documento ? `CC ${p.documento}` : '', p.myrotary_id ? `My Rotary ${p.myrotary_id}` : ''].filter(Boolean).map(esc).join(' · ')}</span></span>${p.activado ? '<i class="bi bi-patch-check-fill text-success" title="Activado en el club"></i>' : ''}</button>`).join('')
+            || '<div class="small text-body-secondary p-2">No hay socios con esa búsqueda.</div>';
+        };
+        el.querySelector('[data-bclub]').onchange = pintarL; el.querySelector('[data-bq]').oninput = pintarL; pintarL();
+        setTimeout(() => el.querySelector('[data-bq]').focus(), 300);
+        const fin = (v) => { hecho = true; resolve(v); m.hide(); };
+        el.querySelector('[data-blist]').onclick = (e) => { const b = e.target.closest('[data-bp]'); if (b) fin(personas.find((p) => String(p.id) === b.dataset.bp)); };
+        el.querySelector('[data-botro]').onclick = () => fin('otro');
+        el.addEventListener('hidden.bs.modal', () => { if (!hecho) resolve(null); }, { once: true });
+      });
+    };
     const editarMiembro = async (m) => {
       const cargos = d.cargos.includes(m?.cargo) || !m ? d.cargos : [m.cargo, ...d.cargos];
-      const out = await C.form({ title: m ? 'Editar en el equipo' : `Agregar al equipo ${d.nombre_anio}`, fields: [{ k: 'cargo', label: 'Cargo distrital', type: 'select', options: [...cargos.map((x) => [x, x]), ['__otro', 'Otro cargo…']] },
-        { k: 'cargo_otro', label: 'Otro cargo (si no está en la lista)', type: 'text' }, { k: 'socio_id', label: 'Socio de un club del distrito', type: 'select', options: await optsPersonas(), full: true },
-        { k: 'nombre', label: 'Nombre (si no es socio de un club)', type: 'text' }, { k: 'club', label: 'Club', type: 'text' }, { k: 'correo', label: 'Correo (con él le llegan sus certificados)', type: 'email' }],
-      values: m ? { cargo: m.cargo, socio_id: m.socio_id || '', nombre: m.socio_id ? '' : m.nombre, club: m.socio_id ? '' : m.club, correo: m.socio_id ? '' : m.correo } : { cargo: d.cargos[0] }, okText: 'Guardar' });
-      if (!out) return;
-      const body = { anio: d.anio, cargo: out.cargo === '__otro' ? out.cargo_otro : out.cargo, ...(out.socio_id ? { socio_id: Number(out.socio_id), correo: out.correo } : { nombre: out.nombre, club: out.club, correo: out.correo }) };
-      try { await api(m ? `/api/distrito/equipo/${m.id}` : '/api/distrito/equipo', { method: m ? 'PATCH' : 'POST', body }); toast('Equipo actualizado'); pintarEquipo(); } catch (x) { toast(x.message, false); }
+      let p = m ? (m.socio_id ? { id: m.socio_id, nombre: m.nombre, club: m.club, correo: m.correo } : 'otro') : await buscarSocio(`¿Quién entra al equipo ${d.nombre_anio}?`);
+      if (!p) return;
+      for (;;) {
+        const otro = p === 'otro';
+        const out = await C.form({ title: m ? 'Editar en el equipo' : `Agregar al equipo ${d.nombre_anio}`, fields: [
+          ...(otro ? [{ k: 'nombre', label: 'Nombre completo', type: 'text', required: true }, { k: 'club', label: 'Club', type: 'text' }] : [{ k: 'persona', label: 'Socio', type: 'text', hint: 'para cambiarlo marca «Cambiar de persona»' }]),
+          { k: 'cargo', label: 'Cargo distrital', type: 'select', options: [...cargos.map((x) => [x, x]), ['__otro', 'Otro cargo…']] },
+          { k: 'cargo_otro', label: 'Otro cargo (si no está en la lista)', type: 'text' },
+          { k: 'correo', label: 'Correo (con él le llegan sus certificados)', type: 'email' },
+          { k: 'cambiar', label: 'Persona', type: 'bool', check: 'Cambiar de persona (buscar otro socio)' }],
+          values: { persona: otro ? '' : `${p.nombre} · ${p.club}`, nombre: otro && m ? m.nombre : '', club: otro && m ? m.club : '', cargo: m?.cargo || d.cargos[0], correo: m?.correo || (otro ? '' : p.correo || '') }, okText: 'Guardar' });
+        if (!out) return;
+        if (out.cambiar) { const n = await buscarSocio('Cambiar de persona'); if (n) p = n; continue; }
+        const body = { anio: d.anio, cargo: out.cargo === '__otro' ? out.cargo_otro : out.cargo, ...(otro ? { nombre: out.nombre, club: out.club, correo: out.correo } : { socio_id: Number(p.id), correo: out.correo }) };
+        try { await api(m ? `/api/distrito/equipo/${m.id}` : '/api/distrito/equipo', { method: m ? 'PATCH' : 'POST', body }); toast('Equipo actualizado'); pintarEquipo(); } catch (x) { toast(x.message, false); }
+        return;
+      }
     };
+    const optsPersonas = async () => { personas ||= (await api('/api/distrito/personas')).rows; return [['', 'Otra persona (escribir abajo)'], ...personas.map((p) => [p.id, `${p.nombre} · ${p.club}${p.documento ? ` · CC ${p.documento}` : ''}`])]; };
     const reconocer = async () => {
       const out = await C.form({ title: 'Reconocimiento del distrito', fields: [{ k: 'titulo', label: 'Motivo', type: 'text', required: true, full: true, placeholder: 'Mejor proyecto de servicio del año' },
         { k: 'socio_id', label: 'A quién (socio de un club del distrito)', type: 'select', options: await optsPersonas(), full: true }, { k: 'nombre', label: 'Nombre (si no es socio)', type: 'text' }, { k: 'club', label: 'Club', type: 'text' },
@@ -635,11 +673,11 @@ DW.ready.then(async (me) => {
     view.innerHTML = `<p class="small text-body-secondary">Las cuotas de Rotary International se pagan en <b>My Rotary</b>. Crea aquí el pago; a cada club le llega en <b>Finanzas → Caja menor</b>, paga en My Rotary y <b>sube el comprobante</b>. Tú lo revisas y lo apruebas.</p>
       ${myr.length ? myr.map((q) => `<div class="dw-card mb-3">
         <div class="d-flex align-items-start gap-3 flex-wrap"><span class="ro-cobro__i"><i class="bi bi-globe2"></i></span>
-          <div class="flex-grow-1 min-w-0"><b class="fs-6">${esc(q.nombre)}</b><div class="small text-body-secondary">${[q.periodo, q.valor_socio != null ? `${valorMyR(q.valor_socio, q.moneda)} por socio` : '', q.vence ? `hasta ${C.day(q.vence)}` : ''].filter(Boolean).map(esc).join(' · ')}</div>${q.instrucciones ? `<div class="small mt-1">${esc(q.instrucciones)}</div>` : ''}</div>
+          <div class="flex-grow-1 min-w-0"><b class="fs-6">${esc(q.nombre)}</b><div class="small text-body-secondary">${[q.periodo ? `Año rotario ${q.periodo}` : '', q.valor_socio != null ? `${valorMyR(q.valor_socio, q.moneda)} ${q.modo === 'total' ? 'total por club' : 'por socio'}` : '', q.vence ? `hasta ${C.day(q.vence)}` : ''].filter(Boolean).map(esc).join(' · ')}</div>${q.instrucciones ? `<div class="ro-nota mt-2"><i class="bi bi-info-circle"></i><span>${esc(q.instrucciones)}</span></div>` : ''}</div>
           <div class="text-end small"><div><b class="fs-5">${q.aprobados}</b>/${q.clubes.length} aprobados</div>${q.enviados ? `<div class="text-warning-emphasis">${q.enviados} por revisar</div>` : ''}</div>
           ${M ? `<div class="d-flex gap-1"><button class="btn btn-sm btn-light" data-myed="${q.id}" aria-label="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light" data-mydel="${q.id}" aria-label="Borrar"><i class="bi bi-trash"></i></button></div>` : ''}</div>
         <div class="mt-2">${C.meter(q.aprobados, q.clubes.length || 1)}</div>
-        <div class="ro-vlist mt-3">${q.clubes.map((x) => `<div class="border rounded-3 p-2"><div class="d-flex align-items-center gap-2 flex-wrap"><b>${esc(x.club)}</b><span class="small text-body-secondary">${x.socios} socios${x.esperado != null ? ` · ${valorMyR(x.esperado, q.moneda)}` : ''}</span><span class="ms-auto">${C.chip(...MYR_EST[x.estado])}</span></div>
+        <div class="ro-vlist mt-3">${q.clubes.map((x) => `<div class="border rounded-3 p-2"><div class="d-flex align-items-center gap-2 flex-wrap"><b>${esc(x.club)}</b><span class="small text-body-secondary">${q.modo === 'total' ? '' : `${x.socios} socios · `}${x.esperado != null ? valorMyR(x.esperado, q.moneda) : ''}</span><span class="ms-auto">${C.chip(...MYR_EST[x.estado])}</span></div>
           ${x.comprobantes.map(comp).join('')}</div>`).join('') || '<div class="small text-body-secondary">Aún no hay clubes en el distrito.</div>'}</div></div>`).join('')
       : `<div class="dw-card">${window.App.empty('bi-globe2', 'Aún no hay pagos a My Rotary. Crea uno para que los clubes suban su comprobante.')}</div>`}`;
     view.querySelectorAll('[data-myed]').forEach((b) => (b.onclick = () => editarMyR(myr.find((q) => String(q.id) === b.dataset.myed))));
@@ -656,20 +694,40 @@ DW.ready.then(async (me) => {
     view.querySelectorAll('[data-myno]').forEach((b) => (b.onclick = () => revisar(b.dataset.myno, 'rechazado')));
   }
   async function editarMyR(q) {
-    const out = await C.form({ title: q ? 'Editar pago a My Rotary' : 'Nuevo pago a My Rotary', fields: [
-      { k: 'nombre', label: 'Nombre', type: 'text', required: true, placeholder: 'Cuotas Rotary International · 1er semestre' },
-      { k: 'periodo', label: 'Periodo', type: 'text', placeholder: 'Julio – diciembre 2026' },
-      { k: 'valor_socio', label: 'Valor por socio (opcional)', type: 'usd' },
+    const ay = Number(String(t?.nombre_anio || '').slice(0, 4)) || new Date().getFullYear(), anios = [ay - 1, ay, ay + 1].map((y) => `${y}-${y + 1}`);
+    const out = await C.form({ title: q ? 'Editar pago My Rotary' : 'Nuevo pago My Rotary', fields: [
+      { k: 'periodo', label: 'Año rotario', type: 'select', options: anios.map((x) => [x, x]) },
+      { k: 'modo', label: '¿Cómo es el valor?', type: 'select', options: [['por_socio', 'Valor por socio (se multiplica por los socios de cada club)'], ['total', 'Valor total (lo mismo para cada club)']], full: true },
+      { k: 'valor_socio', label: 'Valor', type: 'usd', required: true },
       { k: 'moneda', label: 'Moneda', type: 'select', options: [['USD', 'Dólares (USD)'], ['COP', 'Pesos (COP)']] },
       { k: 'vence', label: 'Pagar hasta', type: 'date' },
-      { k: 'instrucciones', label: 'Instrucciones para los clubes', type: 'long', placeholder: 'Paga en my.rotary.org → Club Administration → Pay Club Invoice y sube aquí el recibo.' }],
-      values: q || { moneda: 'USD', nombre: 'Pago a My Rotary' }, okText: q ? 'Guardar' : 'Crear' });
+      { k: 'instrucciones', label: 'Nota para los clubes: qué valores se pagan y cómo', type: 'long', placeholder: 'Ej.: Cuota semestral RI US$ 34 por socio + suscripción US$ 4. Se paga en my.rotary.org → Administración del club → Pagar factura.' }],
+      values: q ? { ...q, periodo: q.periodo || anios[1] } : { periodo: anios[1], modo: 'por_socio', moneda: 'USD' }, okText: q ? 'Guardar' : 'Crear' });
     if (!out) return;
-    try { if (q) await api(`/api/distrito/myrotary/${q.id}`, { method: 'PATCH', body: out }); else await api('/api/distrito/myrotary', { method: 'POST', body: out }); toast('Guardado'); pintarMyRotary(); } catch (e) { toast(e.message, false); }
+    const body = { ...out, nombre: `My Rotary ${out.periodo}` };
+    try { if (q) await api(`/api/distrito/myrotary/${q.id}`, { method: 'PATCH', body }); else await api('/api/distrito/myrotary', { method: 'POST', body }); toast('Guardado'); pintarMyRotary(); } catch (e) { toast(e.message, false); }
   }
 
+  // Qué es cada pestaña y para qué sirve (mensaje corto arriba de cada una)
+  const AYUDA = {
+    clubes: 'Todos los clubes del distrito con su avance: socios activados, cuotas al día, cuota distrital, asistencia y proyectos. Toca un club para ver su página.',
+    anio: 'Cómo va el distrito en el año rotario (julio a junio), mes a mes.',
+    proyeccion: 'Lo que el distrito planea para el año rotario: ingresos, gastos y proyectos o eventos propios, más los proyectos de todos los clubes. Sirve para saber si la plata alcanza.',
+    metas: 'Las metas del año rotario y cuánto falta para cumplirlas, con los datos reales de los clubes.',
+    cuotas: 'Cuota distrital y de representación: lo que cada club le paga al distrito. El club la ve en su Caja menor con las tres formas de pago y paga desde ahí.',
+    bonos: 'Bonos, boletas o rifas del distrito repartidos entre los clubes: cuántos le tocan a cada club, cuántos vendió y cuánto pagó.',
+    myrotary: 'Las cuotas de Rotary International se pagan en my.rotary.org. Aquí pides el pago del año rotario y cada club sube su comprobante para que lo revises.',
+    equipo: 'El equipo distrital del año rotario. Cada persona es socia de un club del distrito; búscala por club, nombre, cédula o ID de My Rotary. Desde aquí se expiden sus certificados.',
+    impacto: 'Los proyectos que presentan los clubes al distrito con sus formatos: revisa, aprueba o devuelve con comentarios.',
+    formatos: 'Los formatos que llenan los clubes para presentar proyectos al distrito.',
+    cargos: 'Los cargos de la junta que usan todos los clubes del distrito.',
+    orden: 'El orden del día de las reuniones ordinarias que usan los clubes.',
+    juegos: 'Retos de juegos entre clubes y el ranking del distrito.',
+  };
+  const ayudaEl = document.createElement('div'); ayudaEl.className = 'ro-nota mb-3'; view.before(ayudaEl);
   function pintar() {
-    const ACC = { clubes: ['Solicitar club nuevo', solicitarClub], formatos: ['Nuevo formato', () => editarFormato(null)], cuotas: ['Nueva cuota', () => editar(null)], bonos: ['Nuevo bono', () => editarBono(null)], metas: ['Editar metas', editarMetas], proyeccion: ['Agregar ítem', () => editarItem(null)], myrotary: ['Nuevo pago a My Rotary', () => editarMyR(null)] };
+    ayudaEl.hidden = !AYUDA[tab]; ayudaEl.innerHTML = AYUDA[tab] ? `<i class="bi bi-info-circle"></i><span>${AYUDA[tab]}</span>` : '';
+    const ACC = { clubes: ['Solicitar club nuevo', solicitarClub], formatos: ['Nuevo formato', () => editarFormato(null)], cuotas: ['Nueva cuota', () => editar(null)], bonos: ['Nuevo bono', () => editarBono(null)], metas: ['Editar metas', editarMetas], proyeccion: ['Agregar ítem', () => editarItem(null)], myrotary: ['Nuevo pago My Rotary', () => editarMyR(null)] };
     acciones.innerHTML = M && ACC[tab] ? `<button class="btn btn-primary" data-nueva><i class="bi ${tab === 'metas' ? 'bi-pencil' : 'bi-plus-lg'} me-1"></i>${ACC[tab][0]}</button>` : '';
     acciones.querySelector('[data-nueva]')?.addEventListener('click', () => ACC[tab][1]());
     view._fmtOff?.(); view.onclick = null; view.oninput = null; view.onchange = null; acciones.onclick = null;
@@ -688,7 +746,9 @@ DW.ready.then(async (me) => {
   }
   async function cargar() { t = await api(`/api/distrito/tablero${anio ? `?anio=${anio}` : ''}`); anio = t.anio; pintar(); }
 
-  document.head.insertAdjacentHTML('beforeend', `<style>.ro-pitem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 4px;border:0;border-bottom:1px solid var(--bs-border-color);background:none;color:inherit}.ro-pitem:last-child{border-bottom:0}button.ro-pitem:not([disabled]):hover{background:rgba(var(--dw-p-rgb),.05)}
+  document.head.insertAdjacentHTML('beforeend', `<style>.ro-nota{display:flex;gap:8px;align-items:flex-start;padding:8px 12px;border-radius:12px;background:rgba(var(--dw-p-rgb),.06);font-size:.84rem}.ro-nota>i{color:var(--dw-p);margin-top:1px}
+    .ro-bsoc{max-height:52vh;overflow:auto;display:grid;gap:4px}.ro-bsoc__i{display:flex;align-items:center;gap:10px;text-align:left;padding:8px;border:1px solid var(--bs-border-color);border-radius:12px;background:none;color:inherit}.ro-bsoc__i:hover{border-color:var(--dw-p);background:rgba(var(--dw-p-rgb),.05)}
+    .ro-pitem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 4px;border:0;border-bottom:1px solid var(--bs-border-color);background:none;color:inherit}.ro-pitem:last-child{border-bottom:0}button.ro-pitem:not([disabled]):hover{background:rgba(var(--dw-p-rgb),.05)}
     .ro-pdist{border:2px solid var(--dw-p);background:rgba(var(--dw-p-rgb),.05)}.ro-pdist .fs-6 i{color:var(--dw-p)}
     .ro-pmes{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}.ro-pmes>div{display:flex;flex-direction:column;padding:6px 8px;border-radius:10px;background:rgba(var(--dw-p-rgb),.04);font-size:.78rem;font-variant-numeric:tabular-nums}.ro-pmes small{font-weight:600;color:var(--bs-secondary-color)}
     .ro-dclubs{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}

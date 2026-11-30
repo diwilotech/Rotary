@@ -122,13 +122,14 @@ export function routes(r) {
 
   r.get('/api/socios/socios/:id/ficha', `tenant:${MOD}`, async (c) => {
     const s = await socioOr404(c, c.params.id);
-    const [asis, tareas] = await Promise.all([
+    const [asis, tareas, certificados] = await Promise.all([
       one(c.env, `SELECT COUNT(*) total, SUM(a.presente = 1) presente FROM ro_asistencia a JOIN ro_reuniones r ON r.id = a.reunion_id AND r.business_id = a.business_id
         WHERE a.business_id = ? AND a.socio_id = ? AND a.presente IS NOT NULL`, c.businessId, s.id),
       all(c.env, "SELECT id, titulo, estado, fecha_limite FROM ro_tareas WHERE business_id = ? AND socio_id = ? AND estado NOT IN ('cancelada') ORDER BY estado = 'hecha', fecha_limite LIMIT 30", c.businessId, s.id),
+      all(c.env, 'SELECT id, tipo, titulo, cargo, anio, fecha FROM ro_certificados WHERE business_id = ? AND socio_id = ? ORDER BY COALESCE(anio, 0) DESC, fecha DESC', c.businessId, s.id),
     ]);
     const cuota = manager(c) || s.user_id === c.session.user_id ? (await cartera(c, s.id))[0] || null : null;
-    return json({ socio: publico(c, s), asistencia: { total: asis.total || 0, presente: asis.presente || 0, pct: asis.total ? Math.round((asis.presente / asis.total) * 100) : null }, tareas, cuota });
+    return json({ socio: publico(c, s), asistencia: { total: asis.total || 0, presente: asis.presente || 0, pct: asis.total ? Math.round((asis.presente / asis.total) * 100) : null }, tareas, cuota, certificados });
   });
 
   r.post('/api/socios/socios/:id/activar', `manager:${MOD}`, async (c) => json(await activar(c, await socioOr404(c, c.params.id), (await readJson(c.req).catch(() => ({}))).fecha)));

@@ -121,11 +121,11 @@ DW.ready.then(async (me) => {
     if (!el) return;
     try { myr = (await api('/api/club/myrotary')).rows; } catch { myr = []; }
     if (!myr.length) { el.innerHTML = ''; return; }
-    el.innerHTML = myr.map((q) => `<div class="ro-dist">
+    el.innerHTML = `<div class="ro-h"><i class="bi bi-globe2 me-1"></i>My Rotary</div><div class="small text-body-secondary mb-2">Las cuotas de Rotary International: el club paga en my.rotary.org y sube aquí el comprobante para que el distrito lo apruebe. No sale de la Caja menor: si lo pagaste con plata del club, regístralo también como gasto.</div>` + myr.map((q) => `<div class="ro-dist mb-2">
       <div class="d-flex align-items-start gap-2"><span class="ro-cobro__i" style="width:36px;height:36px;font-size:1.05rem"><i class="bi bi-globe2"></i></span><div class="flex-grow-1 min-w-0"><b class="d-block">${esc(q.nombre)}</b>
-        <span class="small text-body-secondary">${[q.periodo, q.esperado != null ? `${valorMyR(q.valor_socio, q.moneda)} × ${q.socios} socios = ${valorMyR(q.esperado, q.moneda)}` : '', q.vence ? `hasta ${C.day(q.vence)}` : ''].filter(Boolean).map(esc).join(' · ')}</span></div>${C.chip(...MYR_EST[q.estado])}</div>
-      ${q.instrucciones ? `<div class="small mt-1">${esc(q.instrucciones)}</div>` : ''}
-      <div class="small mt-1">Se paga en <a href="https://my.rotary.org" target="_blank" rel="noopener">my.rotary.org</a> y aquí subes el comprobante para el distrito.</div>
+        <span class="small text-body-secondary">${[q.periodo, q.esperado != null ? (q.modo === 'total' ? `${valorMyR(q.esperado, q.moneda)} total del club` : `${valorMyR(q.valor_socio, q.moneda)} × ${q.socios} socios = ${valorMyR(q.esperado, q.moneda)}`) : '', q.vence ? `hasta ${C.day(q.vence)}` : ''].filter(Boolean).map(esc).join(' · ')}</span></div>${C.chip(...MYR_EST[q.estado])}</div>
+      ${q.instrucciones ? `<div class="small mt-1 p-2 rounded-3" style="background:rgba(var(--dw-p-rgb),.06)"><i class="bi bi-info-circle me-1"></i>${esc(q.instrucciones)}</div>` : ''}
+      <div class="small mt-1">Las cuotas de Rotary International se pagan en <a href="https://my.rotary.org" target="_blank" rel="noopener">my.rotary.org</a> y aquí subes el comprobante para el distrito.</div>
       ${q.comprobantes.map((c) => `<div class="d-flex align-items-center gap-2 flex-wrap small mt-1"><i class="bi bi-file-earmark-check"></i>${C.day(c.fecha)}${c.monto != null ? ` · ${esc(String(c.monto))}` : ''}${c.archivo ? ` <a href="${c.archivo}" target="_blank" rel="noopener">Ver</a>` : ''} ${C.chip(...MYR_EST[c.estado])}${c.nota ? `<span class="text-danger">${esc(c.nota)}</span>` : ''}</div>`).join('')}
       ${W && q.estado !== 'aprobado' ? `<button class="btn btn-primary btn-sm mt-2" data-mysub="${q.id}"><i class="bi bi-upload me-1"></i>${q.comprobantes.length ? 'Subir otro comprobante' : 'Subir comprobante'}</button>` : ''}</div>`).join('');
   }
@@ -166,7 +166,7 @@ DW.ready.then(async (me) => {
         <div class="small d-flex justify-content-between mt-2"><span>Pagado ${C.money(b.pagado)}</span><span>${C.num(b.vendidos)} vendidos</span></div>${C.meter(b.pagado, b.total || 1)}
         ${b.pago ? `<div class="mt-2">${RO.fichaPago(b.pago, { compacta: true })}</div>` : ''}
         ${W && b.estado !== 'pagada' ? `<button class="btn btn-primary btn-sm mt-2" data-bpagar="${b.id}"><i class="bi bi-cash me-1"></i>Registrar pago · ${C.money(b.saldo)}</button>` : ''}</div>`;
-    return `<div class="ro-h"><i class="bi bi-diagram-3 me-1"></i>Del distrito</div><div class="d-grid gap-2">${cs.map(cuota).join('')}${bs.map(bono).join('')}</div>`;
+    return `<div class="ro-h"><i class="bi bi-diagram-3 me-1"></i>Del distrito</div><div class="small text-body-secondary mb-2">Lo que el club le paga al distrito: la cuota distrital o de representación (con sus formas de pago) y los bonos. Al pagar desde aquí, sale de la Caja menor y queda en Movimientos con su comprobante.</div><div class="d-grid gap-2">${cs.map(cuota).join('')}${bs.map(bono).join('')}</div>`;
   }
   async function pagarDistrito(url, titulo, monto) {
     const out = await C.form({ title: titulo, fields: [{ k: 'monto', label: 'Monto', type: 'money', required: true }, { k: 'fecha', label: 'Fecha del pago', type: 'date', required: true }], values: { monto, fecha: C.todayCo() }, okText: 'Registrar pago' });
