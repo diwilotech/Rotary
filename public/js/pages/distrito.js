@@ -16,7 +16,7 @@ DW.ready.then(async (me) => {
   //   equipo-distrito.html (Equipo distrital) · clubes-distrito.html (Cargos de la junta · Orden del día) · juegos-distrito.html (Juegos)
   const PAGINAS = {
     distrito: { url: '/staff/distrito.html', tabs: [['clubes', 'Clubes', 'bi-diagram-3'], ['anio', 'Año rotario', 'bi-bar-chart'], ['proyeccion', 'Proyección', 'bi-graph-up-arrow'], ['metas', 'Metas', 'bi-bullseye']] },
-    'impacto-distrito': { url: '/staff/impacto-distrito.html', titulo: 'Impacto', tabs: [['impacto', 'Proyectos', 'bi-globe-americas'], ['formatos', 'Formatos', 'bi-file-earmark-text']] },
+    'impacto-distrito': { url: '/staff/impacto-distrito.html', titulo: 'Impacto', tabs: [['impacto', 'Proyectos', 'bi-globe-americas'], ['dproyectos', 'Del distrito', 'bi-star'], ['formatos', 'Formatos', 'bi-file-earmark-text']] },
     'cobros-distrito': { url: '/staff/cobros-distrito.html', titulo: 'Cobros a los clubes', tabs: [['cuotas', 'Cuotas', 'bi-bank'], ['bonos', 'Bonos', 'bi-ticket-perforated'], ['myrotary', 'My Rotary', 'bi-globe2']] },
     'equipo-distrito': { url: '/staff/equipo-distrito.html', titulo: 'Equipo distrital', tabs: [['equipo', 'Equipo', 'bi-people']] },
     'clubes-distrito': { url: '/staff/clubes-distrito.html', titulo: 'Para los clubes', tabs: [['cargos', 'Cargos de la junta', 'bi-person-badge'], ['orden', 'Orden del día', 'bi-list-ol']] },
@@ -316,13 +316,14 @@ DW.ready.then(async (me) => {
     view.innerHTML = '<div class="dw-card text-body-secondary">Cargando…</div>';
     const d = await api('/api/distrito/orden'); let items = d.items.map((i) => ({ ...i }));
     const dibujar = () => {
-      view.innerHTML = `<p class="small text-body-secondary">${d.origen === 'distrito' ? 'Este es el orden del día que usan los clubes del distrito en sus actas.' : 'Los clubes usan el orden del día sugerido. Si lo cambias aquí, todos los clubes del distrito usarán el tuyo.'}</p>
+      view.innerHTML = `<div class="dw-card mb-3 small"><b>¿Qué es el orden del día?</b> Es la lista de puntos que se tratan, en orden, en cada reunión ordinaria del club. La secretaría la usa para el acta: antes de la reunión se prepara lo que se dirá en cada punto y durante la reunión se marca lo hecho. Cada punto dice <b>quién lo dirige</b> y <b>qué se hace</b>.</div><p class="small text-body-secondary">${d.origen === 'distrito' ? 'Este es el orden del día que usan los clubes del distrito en sus actas.' : 'Los clubes usan el orden del día sugerido. Si lo cambias aquí, todos los clubes del distrito usarán el tuyo.'}</p>
         <div class="dw-card"><ol class="ps-3 mb-2" data-ol>${items.map((i, n) => `<li class="mb-2"><div class="d-flex gap-2 align-items-start"><div class="flex-grow-1"><input class="form-control form-control-sm fw-semibold" data-t="${n}" value="${esc(i.titulo)}" ${M ? '' : 'disabled'}>
-            <input class="form-control form-control-sm mt-1" data-d="${n}" value="${esc(i.detalle || '')}" placeholder="Detalle (opcional)" ${M ? '' : 'disabled'}></div>
+            <input class="form-control form-control-sm mt-1" data-q="${n}" value="${esc(i.quien || '')}" placeholder="Quién lo dirige (Presidencia, Secretaría…)" ${M ? '' : 'disabled'}>
+            <textarea class="form-control form-control-sm mt-1" rows="2" data-d="${n}" placeholder="Qué se hace en este punto y cómo" ${M ? '' : 'disabled'}>${esc(i.detalle || '')}</textarea></div>
             ${M ? `<div class="btn-group-vertical btn-group-sm"><button class="btn btn-light" data-up="${n}" aria-label="Subir"><i class="bi bi-arrow-up"></i></button><button class="btn btn-light" data-dn="${n}" aria-label="Bajar"><i class="bi bi-arrow-down"></i></button></div><button class="btn btn-sm btn-light" data-rm="${n}" aria-label="Quitar"><i class="bi bi-trash"></i></button>` : ''}</div></li>`).join('')}</ol>
           ${M ? '<div class="d-flex gap-2 flex-wrap"><button class="btn btn-sm btn-outline-primary" data-add><i class="bi bi-plus-lg me-1"></i>Agregar punto</button><button class="btn btn-sm btn-light" data-sug>Volver al sugerido</button><span class="flex-grow-1"></span><button class="btn btn-sm btn-primary" data-save><i class="bi bi-check2 me-1"></i>Guardar orden del día</button></div>' : ''}</div>`;
     };
-    const leer = () => { items = items.map((i, n) => ({ titulo: view.querySelector(`[data-t="${n}"]`)?.value || i.titulo, detalle: view.querySelector(`[data-d="${n}"]`)?.value || '' })); };
+    const leer = () => { items = items.map((i, n) => ({ titulo: view.querySelector(`[data-t="${n}"]`)?.value || i.titulo, quien: view.querySelector(`[data-q="${n}"]`)?.value || '', detalle: view.querySelector(`[data-d="${n}"]`)?.value || '' })); };
     dibujar();
     view.onclick = async (e) => {
       const b = e.target.closest('button'); if (!b || !M) return; leer();
@@ -384,24 +385,28 @@ DW.ready.then(async (me) => {
   async function pintarCargos() {
     view.innerHTML = '<div class="dw-card text-body-secondary">Cargando…</div>';
     const d = await api('/api/distrito/cargos');
-    let items = [...d.items];
+    let items = d.items.map((x) => ({ c: x, d: d.descripciones?.[x] || '' }));
     const dibujar = () => {
-      view.innerHTML = `<p class="small text-body-secondary">${d.origen === 'distrito' ? 'Estos son los cargos de junta que usan los clubes del distrito.' : 'Los clubes usan la lista sugerida. Cámbiala y guarda para que usen la del distrito.'} La presidencia de cada club solo puede asignar cargos de esta lista; quien tenga cargo queda en la junta del club.</p>
-        <div class="dw-card">${items.map((x, n) => `<div class="d-flex align-items-center gap-2 py-1 border-bottom"><span class="text-body-secondary small" style="width:22px">${n + 1}</span>
-          ${M ? `<input class="form-control form-control-sm" value="${esc(x)}" data-c="${n}">` : `<span class="flex-grow-1">${esc(x)}</span>`}
-          ${M ? `<div class="btn-group btn-group-sm"><button class="btn btn-light" data-up="${n}" aria-label="Subir"><i class="bi bi-arrow-up"></i></button><button class="btn btn-light" data-down="${n}" aria-label="Bajar"><i class="bi bi-arrow-down"></i></button><button class="btn btn-light" data-x="${n}" aria-label="Quitar"><i class="bi bi-x-lg"></i></button></div>` : ''}</div>`).join('')}
-        ${M ? `<div class="d-flex flex-wrap gap-2 mt-3"><button class="btn btn-light" data-add><i class="bi bi-plus-lg me-1"></i>Agregar cargo</button><button class="btn btn-light" data-sug>Usar la sugerida</button><button class="btn btn-primary ms-auto" data-save>Guardar</button></div>` : ''}</div>`;
+      view.innerHTML = `<p class="small text-body-secondary">${d.origen === 'distrito' ? 'Estos son los cargos de junta que usan los clubes del distrito.' : 'Los clubes usan la lista sugerida. Cámbiala y guarda para que usen la del distrito.'} La presidencia de cada club solo asigna cargos de esta lista. Debajo de cada cargo va <b>qué hace</b>: lo ven los clubes al elegir su junta.</p>
+        <div class="d-grid gap-2">${items.map((x, n) => `<div class="dw-card p-3"><div class="d-flex align-items-center gap-2"><span class="ro-oi-n">${n + 1}</span>
+          ${M ? `<input class="form-control fw-semibold" value="${esc(x.c)}" data-c="${n}" aria-label="Cargo">` : `<b class="flex-grow-1">${esc(x.c)}</b>`}
+          ${M ? `<div class="btn-group btn-group-sm"><button class="btn btn-light" data-up="${n}" aria-label="Subir"><i class="bi bi-arrow-up"></i></button><button class="btn btn-light" data-down="${n}" aria-label="Bajar"><i class="bi bi-arrow-down"></i></button><button class="btn btn-light" data-x="${n}" aria-label="Quitar"><i class="bi bi-x-lg"></i></button></div>` : ''}</div>
+          ${M ? `<textarea class="form-control form-control-sm mt-2" rows="2" data-dc="${n}" placeholder="Qué hace este cargo: sus funciones y responsabilidades en el club">${esc(x.d)}</textarea>` : `<p class="small text-body-secondary mb-0 mt-1">${esc(x.d || 'Sin descripción.')}</p>`}</div>`).join('')}</div>
+        ${M ? `<div class="d-flex flex-wrap gap-2 mt-3"><button class="btn btn-light" data-add><i class="bi bi-plus-lg me-1"></i>Agregar cargo</button><button class="btn btn-light" data-sug>Usar la sugerida</button><button class="btn btn-primary ms-auto" data-save>Guardar</button></div>` : ''}`;
     };
     dibujar();
-    view.oninput = (e) => { const i = e.target.dataset?.c; if (i !== undefined) items[+i] = e.target.value; };
+    view.oninput = (e) => { const i = e.target.dataset?.c, k = e.target.dataset?.dc; if (i !== undefined) items[+i].c = e.target.value; if (k !== undefined) items[+k].d = e.target.value; };
     view.onclick = async (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.up) { const n = +b.dataset.up; if (n > 0) [items[n - 1], items[n]] = [items[n], items[n - 1]]; }
       else if (b.dataset.down) { const n = +b.dataset.down; if (n < items.length - 1) [items[n + 1], items[n]] = [items[n], items[n + 1]]; }
       else if (b.dataset.x) items.splice(+b.dataset.x, 1);
-      else if (b.dataset.add !== undefined) items.push('');
-      else if (b.dataset.sug !== undefined) items = [...d.sugerido];
-      else if (b.dataset.save !== undefined) { try { const r = await api('/api/distrito/cargos', { method: 'PUT', body: { items: items.map((x) => x.trim()).filter(Boolean) } }); items = r.items; d.origen = r.origen; toast('Cargos guardados: ya los ven los clubes'); } catch (x) { toast(x.message, false); } }
+      else if (b.dataset.add !== undefined) items.push({ c: '', d: '' });
+      else if (b.dataset.sug !== undefined) items = d.sugerido.map((x) => ({ c: x, d: d.desc_sugeridas?.[x] || '' }));
+      else if (b.dataset.save !== undefined) {
+        const l = items.map((x) => ({ c: x.c.trim(), d: x.d.trim() })).filter((x) => x.c);
+        try { const r = await api('/api/distrito/cargos', { method: 'PUT', body: { items: l.map((x) => x.c), descripciones: Object.fromEntries(l.map((x) => [x.c, x.d])) } }); items = r.items.map((x) => ({ c: x, d: r.descripciones?.[x] || '' })); d.origen = r.origen; toast('Cargos guardados: ya los ven los clubes'); } catch (x) { toast(x.message, false); }
+      } else return;
       dibujar();
     };
   }
@@ -443,7 +448,7 @@ DW.ready.then(async (me) => {
     F.css();
     const filtros = [['enviado', 'Por revisar'], ['aprobado', 'Aprobados'], ['devuelto', 'Devueltos'], ['rechazado', 'No aprobados'], ['', 'Todos']];
     view.innerHTML = `<p class="small text-body-secondary">El formato es del distrito y lo usan todos sus clubes en <b>Impacto → Al distrito</b>. Lo que presentan, en borrador o enviado, lo revisas en la pestaña <b>Proyectos</b>.</p>
-      <div class="ro-h">Formatos del distrito</div>
+      <div class="d-flex align-items-center gap-2 flex-wrap"><div class="ro-h flex-grow-1">Formatos del distrito</div>${M ? '<button class="btn btn-sm btn-outline-primary" data-diseno><i class="bi bi-palette me-1"></i>Diseño del documento</button>' : ''}</div>
       ${fmt.rows.length ? `<div class="row g-2">${fmt.rows.map((f) => `<div class="col-md-6 col-xl-4"><button type="button" class="fmt-card w-100 h-100 text-start text-reset" data-formato="${f.id}"><i class="bi bi-file-earmark-text"></i>
           <span class="flex-grow-1 min-w-0"><b class="d-block">${esc(f.nombre)}</b><span class="small text-body-secondary">${f.secciones.filter((s) => s.tipo !== 'seccion' && s.tipo !== 'nota').length} preguntas · ${f.recibidos} recibidos${f.por_revisar ? ` · <b class="text-warning-emphasis">${f.por_revisar} por revisar</b>` : ''}</span>
           <span class="d-block mt-1">${f.activo ? C.chip('ok', 'Disponible') : C.chip('free', 'Oculto para los clubes')}${f.fecha_limite ? ` <span class="small text-body-secondary">hasta ${esc(F.fechaLarga(f.fecha_limite))}</span>` : ''}</span></span></button></div>`).join('')}</div>`
@@ -451,7 +456,24 @@ DW.ready.then(async (me) => {
     view.onclick = (e) => {
             const f = e.target.closest('[data-formato]'); if (f) return M ? editarFormato(fmt.rows.find((x) => x.id === Number(f.dataset.formato))) : null;
       const v = e.target.closest('[data-envio]'); if (v) return verEnvio(Number(v.dataset.envio), 'formatos');
+      if (e.target.closest('[data-diseno]')) return editarDiseno();
     };
+  }
+  // Diseño de los documentos del distrito: colores, encabezado, pie, firmas y numeración. Lo ven todos los clubes en la hoja y al imprimir.
+  async function editarDiseno() {
+    const { diseno: z } = await api('/api/distrito/formato-diseno');
+    const out = await C.form({ title: 'Diseño del documento', fields: [
+      { k: 'color', label: 'Color principal (encabezado y secciones)', type: 'text', placeholder: '#17458f' },
+      { k: 'acento', label: 'Color de acento (línea)', type: 'text', placeholder: '#f7a81b' },
+      { k: 'subtitulo', label: 'Texto bajo el nombre del distrito', type: 'text', placeholder: 'Formato oficial' },
+      { k: 'lema', label: 'Lema o línea extra del encabezado', type: 'text', placeholder: 'Año rotario 2026-2027 · …' },
+      { k: 'pie', label: 'Pie de página', type: 'text', full: true, placeholder: 'Distrito 4271 · correo · teléfono' },
+      { k: 'firmas', label: 'Firmas al final (una por línea, máx. 4)', type: 'long' },
+      { k: 'numerar', label: 'Páginas', type: 'bool', check: 'Numerar las páginas al imprimir (Página 1 de 3)' },
+      { k: 'mostrar_fecha', label: 'Fecha', type: 'bool', check: 'Mostrar la fecha en los datos del documento' }],
+      values: { ...z, firmas: (z.firmas || []).join('\n') }, okText: 'Guardar diseño' });
+    if (!out) return;
+    try { await api('/api/distrito/formato-diseno', { method: 'PUT', body: out }); F.olvidar?.(); toast('Diseño guardado: así verán los clubes sus documentos'); } catch (x) { toast(x.message, false); }
   }
   /* ---------- Equipo distrital del año rotario y sus certificados (le llegan a cada persona en «Lo tuyo») ---------- */
   let eqAnio = null, personas = null;
@@ -619,6 +641,38 @@ DW.ready.then(async (me) => {
   }
 
 
+
+  /* ---------- Proyectos del distrito: el distrito los crea y los clubes se unen ---------- */
+  const DP_EST = { convocatoria: ['soon', 'Abierto a clubes'], en_curso: ['ok', 'En curso'], finalizado: ['free', 'Finalizado'], cancelado: ['bad', 'Cancelado'] };
+  let dps = [];
+  async function pintarDP() {
+    view.innerHTML = '<div class="dw-card text-body-secondary">Cargando…</div>';
+    const d = await api('/api/distrito/proyectos'); dps = d.rows;
+    view.innerHTML = dps.length ? `<div class="ro-dclubs">${dps.map((p) => `<div class="dw-card ro-dpcard" ${M ? `data-dp="${p.id}" role="button" tabindex="0"` : ''}>
+        <div class="d-flex align-items-start gap-2"><span class="ro-cobro__i"><i class="bi bi-star-fill"></i></span><div class="flex-grow-1 min-w-0"><b class="d-block">${esc(p.nombre)}</b><span class="small text-body-secondary">${[p.area, p.lugar, p.fecha_inicio ? `${C.day(p.fecha_inicio)}${p.fecha_fin ? ` → ${C.day(p.fecha_fin)}` : ''}` : ''].filter(Boolean).map(esc).join(' · ')}</span></div>${C.chip(...DP_EST[p.estado])}</div>
+        ${p.descripcion ? `<p class="small mt-2 mb-1">${esc(p.descripcion)}</p>` : ''}
+        ${p.aporte_sugerido ? `<div class="small text-body-secondary"><i class="bi bi-hand-thumbs-up me-1"></i>Se pide a cada club: ${esc(p.aporte_sugerido)}</div>` : ''}
+        <div class="small fw-semibold mt-2">${p.clubes.length} de ${d.total_clubes} clubes unidos${p.meta_beneficiados ? ` · meta ${C.num(p.meta_beneficiados)} beneficiados` : ''}${p.presupuesto ? ` · ${C.money(p.presupuesto)}` : ''}</div>${C.meter(p.clubes.length, d.total_clubes || 1)}
+        ${p.clubes.length ? `<div class="d-flex flex-wrap gap-1 mt-2">${p.clubes.map((x) => `<span class="badge text-bg-light border" title="${esc([x.aporte, x.responsable].filter(Boolean).join(' · '))}">${esc(x.club)}</span>`).join('')}</div>` : '<div class="small text-body-secondary mt-1">Aún no se une ningún club.</div>'}</div>`).join('')}</div>`
+      : `<div class="dw-card">${window.App.empty('bi-star', 'Crea un proyecto del distrito: los clubes lo ven en su Impacto y se unen con su aporte.')}</div>`;
+    view.onclick = (e) => { const c = e.target.closest('[data-dp]'); if (c) editarDP(dps.find((x) => String(x.id) === c.dataset.dp)); };
+  }
+  async function editarDP(p) {
+    const out = await C.form({ title: p ? 'Editar proyecto del distrito' : 'Nuevo proyecto del distrito', fields: [
+      { k: 'nombre', label: 'Nombre del proyecto', type: 'text', required: true, full: true },
+      { k: 'descripcion', label: 'De qué se trata', type: 'long' },
+      { k: 'objetivo', label: 'Objetivo', type: 'long' },
+      { k: 'area', label: 'Área de interés', type: 'select', options: [['', '—'], ...['Paz y prevención de conflictos', 'Prevención y tratamiento de enfermedades', 'Agua, saneamiento e higiene', 'Salud materno-infantil', 'Educación básica y alfabetización', 'Desarrollo económico de la comunidad', 'Medio ambiente'].map((x) => [x, x])] },
+      { k: 'lugar', label: 'Lugar', type: 'text' },
+      { k: 'fecha_inicio', label: 'Inicio', type: 'date' }, { k: 'fecha_fin', label: 'Fin', type: 'date' },
+      { k: 'estado', label: 'Estado', type: 'select', options: Object.entries(DP_EST).map(([k, [, l]]) => [k, l]) },
+      { k: 'meta_beneficiados', label: 'Meta de beneficiados', type: 'int' }, { k: 'presupuesto', label: 'Presupuesto', type: 'money' },
+      { k: 'aporte_sugerido', label: 'Qué se le pide a cada club', type: 'long', placeholder: 'Ej.: 5 socios voluntarios el día del evento y $200.000 para materiales' }],
+      values: p || { estado: 'convocatoria' }, okText: p ? 'Guardar' : 'Crear',
+      onDelete: p ? async () => { try { await api(`/api/distrito/proyectos/${p.id}`, { method: 'DELETE' }); toast('Borrado'); pintarDP(); } catch (x) { toast(x.message, false); } } : undefined });
+    if (!out) return;
+    try { if (p) await api(`/api/distrito/proyectos/${p.id}`, { method: 'PATCH', body: out }); else await api('/api/distrito/proyectos', { method: 'POST', body: out }); toast('Guardado: ya lo ven los clubes'); if (tab === 'dproyectos') pintarDP(); } catch (x) { toast(x.message, false); }
+  }
   /* ---------- Proyección del año rotario (julio a junio): ingresos, gastos y proyectos del distrito + proyectos de los clubes ---------- */
   let proy = null;
   const mesN = (m) => `${corto(m)} ${m.slice(0, 4)}`;
@@ -631,7 +685,7 @@ DW.ready.then(async (me) => {
     const fila = (x) => `<button type="button" class="ro-pitem" ${M ? `data-pi="${x.id}"` : 'disabled'}><span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(x.concepto)}</b><span class="small text-body-secondary">${[x.categoria, x.mes ? mesN(x.mes) : 'Todo el año', x.responsable].filter(Boolean).map(esc).join(' · ')}</span></span><b class="${x.tipo === 'ingreso' ? 'text-success' : ''}">${C.money(x.monto)}</b></button>`;
     const bloque = (tt, rows, tot, vacio, ic) => `<div class="dw-card mb-3"><div class="d-flex align-items-baseline mb-2"><b><i class="bi ${ic} me-1"></i>${tt}</b><span class="ms-auto fw-semibold">${C.money(tot)}</span></div>${rows.length ? rows.map(fila).join('') : `<p class="small text-body-secondary mb-0">${vacio}</p>`}</div>`;
     const mes = d.meses.map((m) => ({ m, i: sum(ing.filter((x) => x.mes === m)), e: sum([...egr, ...pro].filter((x) => x.mes === m)) }));
-    const pCard = (p, club) => `<div class="ro-pitem"><span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(p.nombre)}</b><span class="small text-body-secondary">${[club, p.fecha_inicio ? C.day(p.fecha_inicio) : 'Sin fecha', (p.estado || '').replace('_', ' ')].filter(Boolean).map(esc).join(' · ')}</span></span>${p.presupuesto ? `<span class="small fw-semibold">${C.money(p.presupuesto)}</span>` : ''}</div>`;
+    const pCard = (p, club) => `<div class="ro-pitem"><span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(p.nombre)}</b><span class="small text-body-secondary">${[club, p.fecha_inicio ? C.day(p.fecha_inicio) : 'Sin fecha', (p.estado || '').replace('_', ' '), p.con_clubes ? `${p.clubes} clubes unidos` : ''].filter(Boolean).map(esc).join(' · ')}</span></span>${p.presupuesto ? `<span class="small fw-semibold">${C.money(p.presupuesto)}</span>` : ''}</div>`;
     const nDist = pro.length + d.proyectos_distrito.length;
     view.innerHTML = `<div class="d-flex align-items-center gap-2 flex-wrap mb-3"><div><b class="fs-5">Proyección ${esc(d.nombre)}</b><div class="small text-body-secondary">Año rotario: julio ${d.anio} a junio ${d.anio + 1}</div></div>${selAnio()}</div>
       <div class="dw-grid dw-grid--kpi mb-3" data-k></div>
@@ -718,6 +772,7 @@ DW.ready.then(async (me) => {
     bonos: 'Bonos, boletas o rifas del distrito repartidos entre los clubes: cuántos le tocan a cada club, cuántos vendió y cuánto pagó.',
     myrotary: 'Las cuotas de Rotary International se pagan en my.rotary.org. Aquí pides el pago del año rotario y cada club sube su comprobante para que lo revises.',
     equipo: 'El equipo distrital del año rotario. Cada persona es socia de un club del distrito; búscala por club, nombre, cédula o ID de My Rotary. Desde aquí se expiden sus certificados.',
+    dproyectos: 'Proyectos que organiza el distrito y a los que se unen los clubes. Cada club que se une lo recibe en su Impacto para manejar tareas, finanzas y beneficiarios.',
     impacto: 'Los proyectos que presentan los clubes al distrito con sus formatos: revisa, aprueba o devuelve con comentarios.',
     formatos: 'Los formatos que llenan los clubes para presentar proyectos al distrito.',
     cargos: 'Los cargos de la junta que usan todos los clubes del distrito.',
@@ -727,7 +782,7 @@ DW.ready.then(async (me) => {
   const ayudaEl = document.createElement('div'); ayudaEl.className = 'ro-nota mb-3'; view.before(ayudaEl);
   function pintar() {
     ayudaEl.hidden = !AYUDA[tab]; ayudaEl.innerHTML = AYUDA[tab] ? `<i class="bi bi-info-circle"></i><span>${AYUDA[tab]}</span>` : '';
-    const ACC = { clubes: ['Solicitar club nuevo', solicitarClub], formatos: ['Nuevo formato', () => editarFormato(null)], cuotas: ['Nueva cuota', () => editar(null)], bonos: ['Nuevo bono', () => editarBono(null)], metas: ['Editar metas', editarMetas], proyeccion: ['Agregar ítem', () => editarItem(null)], myrotary: ['Nuevo pago My Rotary', () => editarMyR(null)] };
+    const ACC = { clubes: ['Solicitar club nuevo', solicitarClub], formatos: ['Nuevo formato', () => editarFormato(null)], cuotas: ['Nueva cuota', () => editar(null)], bonos: ['Nuevo bono', () => editarBono(null)], metas: ['Editar metas', editarMetas], proyeccion: ['Agregar ítem', () => editarItem(null)], dproyectos: ['Nuevo proyecto del distrito', () => editarDP(null)], myrotary: ['Nuevo pago My Rotary', () => editarMyR(null)] };
     acciones.innerHTML = M && ACC[tab] ? `<button class="btn btn-primary" data-nueva><i class="bi ${tab === 'metas' ? 'bi-pencil' : 'bi-plus-lg'} me-1"></i>${ACC[tab][0]}</button>` : '';
     acciones.querySelector('[data-nueva]')?.addEventListener('click', () => ACC[tab][1]());
     view._fmtOff?.(); view.onclick = null; view.oninput = null; view.onchange = null; acciones.onclick = null;
@@ -741,12 +796,14 @@ DW.ready.then(async (me) => {
     if (tab === 'cargos') return pintarCargos();
     if (tab === 'bonos') return pintarBonos();
     if (tab === 'proyeccion') return pintarProyeccion();
+    if (tab === 'dproyectos') return pintarDP();
     if (tab === 'myrotary') return pintarMyRotary();
     return tab === 'anio' ? pintarAnio() : pintarClubes();
   }
   async function cargar() { t = await api(`/api/distrito/tablero${anio ? `?anio=${anio}` : ''}`); anio = t.anio; pintar(); }
 
-  document.head.insertAdjacentHTML('beforeend', `<style>.ro-nota{display:flex;gap:8px;align-items:flex-start;padding:8px 12px;border-radius:12px;background:rgba(var(--dw-p-rgb),.06);font-size:.84rem}.ro-nota>i{color:var(--dw-p);margin-top:1px}
+  document.head.insertAdjacentHTML('beforeend', `<style>.ro-dpcard[role=button]{cursor:pointer}.ro-dpcard[role=button]:hover{border-color:var(--dw-p)}.ro-oi-n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--dw-p);color:#fff;font-weight:700;font-size:.8rem;flex:none}
+    .ro-nota{display:flex;gap:8px;align-items:flex-start;padding:8px 12px;border-radius:12px;background:rgba(var(--dw-p-rgb),.06);font-size:.84rem}.ro-nota>i{color:var(--dw-p);margin-top:1px}
     .ro-bsoc{max-height:52vh;overflow:auto;display:grid;gap:4px}.ro-bsoc__i{display:flex;align-items:center;gap:10px;text-align:left;padding:8px;border:1px solid var(--bs-border-color);border-radius:12px;background:none;color:inherit}.ro-bsoc__i:hover{border-color:var(--dw-p);background:rgba(var(--dw-p-rgb),.05)}
     .ro-pitem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 4px;border:0;border-bottom:1px solid var(--bs-border-color);background:none;color:inherit}.ro-pitem:last-child{border-bottom:0}button.ro-pitem:not([disabled]):hover{background:rgba(var(--dw-p-rgb),.05)}
     .ro-pdist{border:2px solid var(--dw-p);background:rgba(var(--dw-p-rgb),.05)}.ro-pdist .fs-6 i{color:var(--dw-p)}

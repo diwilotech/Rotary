@@ -7,7 +7,7 @@ DW.ready.then(async (me) => {
   const view = document.querySelector('[data-view]'), acciones = document.querySelector('[data-acciones]');
   const RO_ = window.RO, M = me.canManage, RO_APP = me.business.readOnly;
   // Cargos de la junta: la lista la define el distrito; la presidencia solo los asigna
-  const CARGOS = (await api('/api/socios/cargos').catch(() => ({ items: [] }))).items;
+  const CARG = await api('/api/socios/cargos').catch(() => ({ items: [], descripciones: {} })), CARGOS = CARG.items, DESC_CARGO = CARG.descripciones || {};
   let tab = location.hash === '#certificados' || location.hash === '#activacion' ? 'certificados' : 'socios', filtro = '', rows = [], chip = 'todos';
   let vista = (() => { try { return localStorage.getItem('ro_socios_vista') || 'tarjetas'; } catch (_) { return 'tarjetas'; } })();
   RO_.nav(tab, (k) => { tab = k; pintar(); });
@@ -93,7 +93,7 @@ DW.ready.then(async (me) => {
     el.querySelector('.modal-content').innerHTML = `<div class="modal-header border-0 pb-0"><button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
       <div class="modal-body pt-0">
         <div class="d-flex gap-3 align-items-center mb-3">${RO_.avatar(s, 84)}<div class="min-w-0"><h2 class="h4 mb-1">${esc(s.nombre)}</h2>
-          ${s.junta ? `<div class="fw-semibold" style="color:var(--dw-p)">${esc(s.cargo)}</div>` : ''}
+          ${s.junta ? `<div class="fw-semibold" style="color:var(--dw-p)">${esc(s.cargo)}</div>${DESC_CARGO[s.cargo] ? `<div class="small text-body-secondary">${esc(DESC_CARGO[s.cargo])}</div>` : ''}` : ''}
           <div class="d-flex flex-wrap gap-1 mt-1">${C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo))} <span class="badge rounded-pill text-bg-light">${esc(RO_.TIPO[s.tipo_membresia] || s.tipo_membresia)}</span>
           ${s.activado ? '<span class="badge rounded-pill text-bg-success"><i class="bi bi-patch-check me-1"></i>Activo en el club</span>' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'} ${s.myrotary_id || s.myrotary_at ? '<span class="badge rounded-pill text-bg-info"><i class="bi bi-globe2 me-1"></i>En My Rotary</span>' : '<span class="badge rounded-pill text-bg-light border">Sin My Rotary</span>'}</div></div></div>
         ${fechas(s)}
@@ -142,7 +142,7 @@ DW.ready.then(async (me) => {
     });
   }
 
-  const tarjetaJunta = (s) => `<button type="button" class="ro-jcard" data-id="${s.id}">${RO_.avatar(s, 76)}<b>${esc(s.nombre)}</b><span class="cargo">${esc(s.cargo)}</span>${accesoBadge(s)}${s.activado ? '' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'}</button>`;
+  const tarjetaJunta = (s) => `<button type="button" class="ro-jcard" data-id="${s.id}">${RO_.avatar(s, 76)}<b>${esc(s.nombre)}</b><span class="cargo" title="${esc(DESC_CARGO[s.cargo] || '')}">${esc(s.cargo)}</span>${accesoBadge(s)}${s.activado ? '' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'}</button>`;
   const tarjetaSocio = (s) => `<button type="button" class="ro-scard" data-id="${s.id}">${RO_.avatar(s, 44)}<span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(s.nombre)}</b><span class="d-flex align-items-center flex-wrap gap-2 mt-1"><span class="small text-body-secondary">${esc(RO_.TIPO[s.tipo_membresia] || '')}</span>${accesoBadge(s)}</span></span>${s.estado !== 'activo' ? C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo)) : s.activado ? '<i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</button>`;
 
   // Acceso a la app: Presidencia (owner) · Junta (admin, ve y edita todo) · Socio (staff, ve lo del club y lo suyo) · invitado · sin acceso

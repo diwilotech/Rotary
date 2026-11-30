@@ -105,8 +105,8 @@ DW.ready.then(async (me) => {
     let d; try { d = await api(`/api/reuniones/reuniones/${r.id}/acta-datos`); } catch (x) { el.querySelector('.modal-body').textContent = x.message; return; }
     const a = d.acta;
     el.querySelector('.modal-content').innerHTML = `<div class="modal-header"><div><h2 class="modal-title h5">Preparar · ${esc(r.titulo)}</h2><div class="small text-body-secondary">Escribe lo que se va a decir en cada punto. En la reunión solo tocas «Hecho».</div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
-      <div class="modal-body">${a.items.map((i, n) => `<div class="mb-3"><div class="d-flex align-items-center gap-2 mb-1"><span class="ro-oi-n" style="display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--dw-p);color:#fff;font-weight:700;font-size:.8rem;flex:none">${n + 1}</span><b>${esc(i.titulo)}</b></div>
-          <textarea class="form-control" rows="2" data-prep="${n}" placeholder="${esc(i.detalle || 'Lo que se va a decir')}">${esc(i.preparado || '')}</textarea></div>`).join('')}</div>
+      <div class="modal-body">${a.items.map((i, n) => `<div class="mb-3"><div class="d-flex align-items-center gap-2 mb-1"><span class="ro-oi-n" style="display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--dw-p);color:#fff;font-weight:700;font-size:.8rem;flex:none">${n + 1}</span><b>${esc(i.titulo)}</b>${i.quien ? `<span class="small text-body-secondary">· ${esc(i.quien)}</span>` : ''}</div>
+          ${i.detalle ? `<div class="small text-body-secondary mb-1"><i class="bi bi-info-circle me-1"></i>${esc(i.detalle)}</div>` : ''}<textarea class="form-control" rows="2" data-prep="${n}" placeholder="Lo que se va a decir">${esc(i.preparado || '')}</textarea></div>`).join('')}</div>
       <div class="modal-footer"><span class="small text-body-secondary me-auto">${a.items.filter((i) => i.preparado).length} de ${a.items.length} puntos preparados</span><button class="btn btn-primary" data-gprep><i class="bi bi-check2 me-1"></i>Guardar</button></div>`;
     el.querySelector('[data-gprep]').onclick = async () => {
       a.items.forEach((i, n) => { i.preparado = el.querySelector(`[data-prep="${n}"]`).value; });
@@ -166,7 +166,7 @@ DW.ready.then(async (me) => {
         ${TAREAS ? `<div class="col-12"><div class="dw-card" data-tareasbox>${listaTareas()}</div></div>` : ''}</div>`;
       const i = a.items[paso - 1], sp = paso === 1 ? 'lista' : especial(i.titulo);
       return `<div class="row g-3"><div class="${sp ? 'col-lg-6' : 'col-12'}"><div class="d-flex align-items-center gap-2 mb-1"><span class="ro-oi-n">${paso}</span><h3 class="h5 m-0 flex-grow-1">${esc(i.titulo)}</h3></div>
-          ${i.detalle ? `<p class="small text-body-secondary mb-1">${esc(i.detalle)}</p>` : ''}
+          ${i.quien ? `<div class="small fw-semibold mb-1" style="color:var(--dw-p)"><i class="bi bi-person me-1"></i>Lo dirige: ${esc(i.quien)}</div>` : ''}${i.detalle ? `<p class="small text-body-secondary mb-1">${esc(i.detalle)}</p>` : ''}
           ${(() => { const txt = i.notas || i.preparado || '';
             if (!i.hecho && txt && !editando) return `<div class="dw-card mb-2" style="white-space:pre-wrap">${esc(txt)}</div><div class="d-flex gap-2"><button class="btn btn-success flex-grow-1" data-hecho-b><i class="bi bi-check2-circle me-1"></i>Hecho</button><button class="btn btn-outline-secondary" data-editar-b><i class="bi bi-pencil me-1"></i>Editar</button></div>`;
             if (i.hecho && !editando) return `<div class="dw-card mb-2" style="white-space:pre-wrap;border-left:4px solid #16a34a">${txt ? esc(txt) : '<span class="text-body-secondary">Sin notas</span>'}</div><div class="d-flex gap-2 align-items-center"><span class="badge rounded-pill text-bg-success"><i class="bi bi-check2 me-1"></i>Hecho</span><button class="btn btn-sm btn-link" data-editar-b>Editar</button></div>`;

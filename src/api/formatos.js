@@ -13,6 +13,8 @@ import { all, one, cast } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
 import { distritoDe, conSigla, PROGRAMAS, EN_DISTRITO, enDistrito, logoHorizontal } from '../lib/rotaract.js';
 import { distritoOError } from './distrito.js';
+import { ctxOf } from '../lib/central.js';
+import { textoDeDocumento } from '../lib/docx.js';
 
 const MOD = 'impacto';
 // seccion = título de sección; nota = texto libre del distrito (instrucciones, aclaraciones): ninguna de las dos se responde
@@ -143,6 +145,40 @@ function proyectoDesde(e) {
   return { p, bloques: bloques.slice(0, 300) };
 }
 
+
+// Diseño del documento (lo define el distrito, ro_club_config.formato_diseno): colores, encabezado, pie, firmas y numeración de páginas.
+export const DISENO_BASE = { color: '#17458f', acento: '#f7a81b', subtitulo: 'Formato oficial', lema: '', pie: '', firmas: ['Presidencia del club', 'Responsable del proyecto'], numerar: true, mostrar_fecha: true };
+const color = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : d);
+export function limpiarDiseno(v) {
+  const x = typeof v === 'object' && v ? v : {}, t = (k, n = 200) => String(x[k] ?? DISENO_BASE[k] ?? '').trim().slice(0, n);
+  const firmas = (Array.isArray(x.firmas) ? x.firmas : String(x.firmas ?? '').split(/\n|,/)).map((f) => String(f).trim().slice(0, 80)).filter(Boolean).slice(0, 4);
+  return { color: color(x.color, DISENO_BASE.color), acento: color(x.acento, DISENO_BASE.acento), subtitulo: t('subtitulo', 120), lema: t('lema', 200), pie: t('pie', 300),
+    firmas: 'firmas' in x ? firmas : DISENO_BASE.firmas, numerar: x.numerar === undefined ? true : !!x.numerar, mostrar_fecha: x.mostrar_fecha === undefined ? true : !!x.mostrar_fecha };
+}
+async function disenoDe(env, distritoId) {
+  const r = distritoId ? await one(env, 'SELECT formato_diseno FROM ro_club_config WHERE business_id = ?', distritoId) : null;
+  return limpiarDiseno(leer(r?.formato_diseno, {}));
+}
+
+// Word → formato con IA: lee el documento y llena las preguntas del formato aprobado por el distrito (queda en borrador para revisar)
+const INSTR_IMPORTAR = `Eres asistente de clubes Rotaract en Colombia. Te doy el texto de un documento de proyecto y las preguntas de un formato oficial del distrito.
+Llena cada pregunta SOLO con información que esté en el documento (no inventes). Respeta el tipo: fecha = AAAA-MM-DD, numero y dinero = solo el número entero,
+si_no = "si" o "no", opciones = exactamente una de las opciones dadas, parrafo = texto completo y ordenado. Si algo no está en el documento, no pongas esa pregunta.
+Responde SOLO un JSON: {"titulo": "nombre del proyecto", "respuestas": {"<id>": "valor", ...}}`;
+async function llenarConIA(c, f, texto) {
+  if (!c.env.MODULOS) throw new HttpError(503, 'La IA no está disponible en este momento');
+  const ctx = await ctxOf(c);
+  if (!ctx.modulos.includes('ai')) throw new HttpError(403, 'Activa el módulo IA para leer documentos con IA');
+  const preguntas = leer(f.secciones, []).filter(esPregunta).map((s) => ({ id: s.id, tipo: s.tipo, pregunta: s.titulo, ...(s.ayuda ? { ayuda: s.ayuda } : {}), ...(s.opciones?.length ? { opciones: s.opciones } : {}) }));
+  const pedido = `FORMATO «${f.nombre}» — preguntas:\n${JSON.stringify(preguntas)}\n\nDOCUMENTO:\n${texto.slice(0, 24000)}`;
+  const r = await c.env.MODULOS.call(ctx, { method: 'POST', path: '/api/ai/generar', query: '', body: JSON.stringify({ instrucciones: INSTR_IMPORTAR, pedido, max: 6000, fuente: 'formatos' }) });
+  const d = JSON.parse(typeof r.body === 'string' ? r.body : new TextDecoder().decode(r.body) || '{}');
+  if (r.status === 404) throw new HttpError(503, 'Leer documentos con IA aún no está disponible. Llena el formato a mano.');
+  if (r.status !== 200) throw new HttpError(r.status, d.error || 'La IA no pudo leer el documento');
+  const t = String(d.texto || ''), i = t.indexOf('{'), j = t.lastIndexOf('}');
+  try { return JSON.parse(t.slice(i, j + 1)); } catch { throw new HttpError(502, 'La IA no devolvió el formato completo. Intenta de nuevo.'); }
+}
+
 export function routes(r) {
   /* ---------- Distrito: formatos ---------- */
   r.get('/api/distrito/formatos', 'tenant', async (c) => {
@@ -228,6 +264,34 @@ export function routes(r) {
   });
 
   /* ---------- Club ---------- */
+
+  /* Diseño del documento: el distrito lo define y lo ven todos sus clubes en la hoja y al imprimir */
+  r.get('/api/distrito/formato-diseno', 'tenant', async (c) => { await distritoOError(c); return json({ diseno: await disenoDe(c.env, c.businessId), base: DISENO_BASE }); });
+  r.put('/api/distrito/formato-diseno', 'manager', async (c) => {
+    await distritoOError(c);
+    const dz = limpiarDiseno(await readJson(c.req));
+    await c.env.DB.prepare('INSERT INTO ro_club_config (business_id, es_distrito, formato_diseno, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT(business_id) DO UPDATE SET formato_diseno = excluded.formato_diseno, updated_at = excluded.updated_at')
+      .bind(c.businessId, JSON.stringify(dz), Date.now()).run();
+    await audit(c, 'Cambió el diseño de los documentos del distrito', { modulo: 'distrito' });
+    return json({ diseno: dz });
+  });
+
+  /* Word → formato: el club sube su documento y la IA lo pasa al formato del distrito (borrador para revisar y enviar) */
+  r.post('/api/formatos/importar', `manager:${MOD}`, async (c) => {
+    const d = await distritoDe(c.env, c.businessId);
+    if (d.es_distrito) throw new HttpError(403, 'Los formatos los llenan los clubes');
+    const f = await one(c.env, 'SELECT * FROM ro_formatos WHERE id = ? AND distrito = ? AND activo = 1', Number(c.url.searchParams.get('formato_id')) || 0, d.clave);
+    if (!f) throw new HttpError(404, 'Formato no encontrado');
+    if (Number(c.req.headers.get('content-length') || 0) > 10 * 1024 * 1024) throw new HttpError(413, 'El documento pesa más de 10 MB');
+    const texto = await textoDeDocumento(await c.req.arrayBuffer());
+    if (texto.length < 40) throw new HttpError(400, 'El documento casi no tiene texto');
+    const ia = await llenarConIA(c, f, texto), secs = leer(f.secciones, []);
+    const resp = limpiarRespuestas(secs, ia.respuestas), titulo = cast('titulo', 'text', ia.titulo) || String(c.url.searchParams.get('nombre') || 'Proyecto').replace(/\.[a-z0-9]+$/i, '').slice(0, 200), t = Date.now();
+    const x = await c.env.DB.prepare(`INSERT INTO ro_formato_envios (business_id, distrito, formato_id, formato_nombre, secciones, titulo, respuestas, creado_por, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(c.businessId, d.clave, f.id, f.nombre, f.secciones, titulo, JSON.stringify(resp), c.session.user_id, t, t).run();
+    await audit(c, `Pasó un documento de Word al formato ${f.nombre} con IA («${titulo}»)`, { modulo: MOD });
+    return json({ id: x.meta.last_row_id, llenas: Object.keys(resp).length, preguntas: secs.filter(esPregunta).length }, 201);
+  });
   r.get('/api/formatos', `tenant:${MOD}`, async (c) => {
     const { d, distritoId } = await negocioDistrito(c.env, c.businessId);
     await formatoBase(c.env, distritoId, d.clave);
@@ -242,7 +306,7 @@ export function routes(r) {
     const { d, distritoId } = await negocioDistrito(c.env, c.businessId);
     const [biz, st] = await Promise.all([one(c.env, 'SELECT name FROM businesses WHERE id = ?', c.businessId), distritoId ? one(c.env, 'SELECT logo_key, updated_at FROM business_settings WHERE business_id = ?', distritoId) : null]);
     const P = PROGRAMAS[d.programa] || PROGRAMAS.rotaract;
-    return json({ distrito: `Distrito ${d.codigo}`, programa: P.nombre, codigo: d.codigo, club: d.es_distrito ? null : conSigla(biz?.name || '', d.programa),
+    return json({ diseno: await disenoDe(c.env, distritoId), distrito: `Distrito ${d.codigo}`, programa: P.nombre, codigo: d.codigo, club: d.es_distrito ? null : conSigla(biz?.name || '', d.programa),
       // Logo horizontal del distrito (Rotaract + «Distrito 4271»); sin logotipo oficial, el que subió el distrito
       logo: P.logo ? `/api/formatos/logo?h=${encodeURIComponent(d.codigo)}` : st?.logo_key ? `/api/formatos/logo?v=${encodeURIComponent(st.updated_at || '')}` : null, logo_oficial: P.logo ? '/img/marca/rotaract.svg' : null });
   });

@@ -154,28 +154,46 @@ export const EN_DISTRITO = `business_id IN (SELECT b.id FROM businesses b LEFT J
   WHERE b.status = 'active' AND b.archived_at IS NULL AND COALESCE(k.es_distrito, 0) = 0 AND COALESCE(k.distrito, ?) = ? AND COALESCE(k.programa, 'rotaract') = ?)`;
 export const enDistrito = (env, codigo, prog = 'rotaract') => [env.DISTRITO_DEFECTO || '4271', codigo, prog];
 // Orden del día sugerido de una reunión ordinaria. El distrito lo puede cambiar para sus clubes (ro_club_config.orden_dia).
+// Orden del día sugerido: cada punto con quién lo dirige y qué se hace en él (lo ven los clubes al armar el acta)
 export const ORDEN_DIA = [
-  { titulo: 'Toque de campana', detalle: 'La presidencia da apertura oficial a la sesión.' },
-  { titulo: 'Saludo a los símbolos y lectura de valores', detalle: 'Invocación del club, La Prueba Cuádruple y el Objetivo de Rotary.' },
-  { titulo: 'Presentación de invitados', detalle: 'El macero da la bienvenida a socios visitantes, rotarios o invitados especiales.' },
-  { titulo: 'Lectura y aprobación del acta anterior', detalle: 'A cargo de la secretaría del club.' },
-  { titulo: 'Informes de directiva y comités', detalle: 'Avances de proyectos de servicio, tesorería y actividades próximas.' },
-  { titulo: 'Tema central o capacitación', detalle: 'Charla de un orador invitado, debate o taller de desarrollo profesional.' },
-  { titulo: 'Asuntos varios y cajita de macería', detalle: 'Anuncios rápidos y recaudación simbólica para el fondo de compañerismo o proyectos.' },
-  { titulo: 'Toque de campana de cierre', detalle: 'Clausura formal de la reunión.' },
+  { titulo: 'Toque de campana', quien: 'Presidencia', detalle: 'Abre oficialmente la sesión a la hora citada. Se verifica el quórum (la mitad más uno de los socios) y se deja constancia de la hora de inicio en el acta.' },
+  { titulo: 'Saludo a los símbolos y lectura de valores', quien: 'Macero/a o un socio designado', detalle: 'Saludo a la bandera y a los símbolos de Rotary. Se lee la Invocación del club, la Prueba Cuádruple (¿Es la verdad? ¿Es equitativo para todos? ¿Creará buena voluntad y mejores amistades? ¿Será beneficioso para todos?) y el Objetivo de Rotary.' },
+  { titulo: 'Presentación de invitados', quien: 'Macero/a', detalle: 'Da la bienvenida y presenta a socios visitantes, rotarios, aspirantes e invitados especiales. Se registran sus nombres para el acta y la asistencia.' },
+  { titulo: 'Lectura y aprobación del acta anterior', quien: 'Secretaría', detalle: 'Se lee (o se comparte antes) el acta de la reunión anterior. Los socios pueden pedir correcciones; luego se aprueba y queda registrada.' },
+  { titulo: 'Informes de directiva y comités', quien: 'Junta y directores de comité', detalle: 'Cada responsable cuenta en pocos minutos: avance de proyectos de servicio, informe de tesorería (saldos, cuotas al día, pagos al distrito), comunicaciones del distrito y actividades próximas. Se anotan los compromisos.' },
+  { titulo: 'Tema central o capacitación', quien: 'Orador invitado o socio a cargo', detalle: 'Charla, taller o debate de desarrollo profesional, liderazgo o información rotaria. Se recomienda que no pase de 30 minutos y que deje una enseñanza práctica.' },
+  { titulo: 'Asuntos varios y cajita de macería', quien: 'Presidencia y Macero/a', detalle: 'Anuncios rápidos, propuestas de los socios y recaudo simbólico de la cajita (multas amistosas) para el fondo de compañerismo o los proyectos. Lo recaudado va a la caja del club.' },
+  { titulo: 'Toque de campana de cierre', quien: 'Presidencia', detalle: 'Resume los compromisos y la fecha de la próxima reunión, agradece la asistencia y cierra formalmente. Se anota la hora de cierre en el acta.' },
 ];
 // Cargos de la junta: los define el distrito para los clubes de su programa (ro_club_config.cargos del negocio del distrito);
 // la presidencia de cada club solo asigna de esa lista. Sin lista del distrito, la sugerida (los nombres de siempre).
 export const CARGOS_SUGERIDOS = ['Presidente/a del club', 'Vicepresidente/a del club', 'Secretario/a del club', 'Tesorero/a del club', 'Macero/a del club', 'Director/a de Servicio al Club',
   'Director/a de Servicio a la Comunidad', 'Director/a de Servicio Internacional', 'Director/a de Desarrollo Profesional', 'Director/a de Imagen Pública', 'Director/a de Proyectos',
   'Presidente/a del Comité de la Fundación del club'];
+// Qué hace cada cargo de la junta (descripción que ve el club; el distrito la puede cambiar en ro_club_config.cargos_info)
+export const DESC_CARGOS = {
+  'Presidente/a del club': 'Lidera el club durante el año rotario: convoca y preside las reuniones, representa al club ante el distrito y la comunidad, firma actas y certificados, y vela por que se cumplan las metas y los proyectos.',
+  'Vicepresidente/a del club': 'Apoya a la presidencia y la reemplaza cuando falta. Suele acompañar a los comités y prepararse para liderar el club el año siguiente.',
+  'Secretario/a del club': 'Lleva las actas y la asistencia, maneja la correspondencia y el registro de socios (altas, bajas, My Rotary) y firma los certificados con la presidencia.',
+  'Tesorero/a del club': 'Maneja la plata del club: cobra las cuotas, paga las obligaciones (cuota distrital, My Rotary, bonos), guarda los comprobantes y presenta el informe de caja en cada reunión.',
+  'Macero/a del club': 'Cuida el protocolo y el orden de las reuniones: presenta a los invitados, maneja la cajita de macería y ayuda a que todo empiece y termine a tiempo.',
+  'Director/a de Servicio al Club': 'Fortalece al club por dentro: compañerismo, integración de socios nuevos, asistencia y actividades para que los socios se queden y participen.',
+  'Director/a de Servicio a la Comunidad': 'Identifica necesidades de la comunidad y coordina los proyectos de servicio locales, con sus beneficiarios y resultados.',
+  'Director/a de Servicio Internacional': 'Busca y coordina proyectos con clubes de otros países, intercambios y la participación en iniciativas internacionales de Rotary.',
+  'Director/a de Desarrollo Profesional': 'Organiza capacitaciones, charlas y actividades que ayudan a los socios a crecer como profesionales y líderes.',
+  'Director/a de Imagen Pública': 'Maneja las redes y la comunicación del club: cuenta lo que hace el club, cuida el uso correcto de la marca y atrae a nuevos socios.',
+  'Director/a de Proyectos': 'Acompaña todos los proyectos del club: que tengan formato, presupuesto, responsables, tareas y que se cierren con su informe.',
+  'Presidente/a del Comité de la Fundación del club': 'Promueve los aportes a La Fundación Rotaria y orienta al club sobre las subvenciones que puede pedir para sus proyectos.',
+};
 export async function cargosDe(env, bid) {
   const { codigo, es_distrito, programa: prog } = await distritoDe(env, bid);
-  const r = await one(env, es_distrito ? 'SELECT cargos FROM ro_club_config WHERE business_id = ?' : `SELECT k.cargos FROM ro_club_config k JOIN businesses b ON b.id = k.business_id
+  const r = await one(env, es_distrito ? 'SELECT cargos, cargos_info FROM ro_club_config WHERE business_id = ?' : `SELECT k.cargos, k.cargos_info FROM ro_club_config k JOIN businesses b ON b.id = k.business_id
     WHERE k.es_distrito = 1 AND COALESCE(k.distrito, ?) = ? AND COALESCE(k.programa, 'rotaract') = ? AND k.cargos IS NOT NULL AND b.archived_at IS NULL ORDER BY k.updated_at DESC LIMIT 1`,
   ...(es_distrito ? [bid] : [env.DISTRITO_DEFECTO || '4271', codigo, prog]));
-  try { const l = JSON.parse(r?.cargos || 'null'); if (Array.isArray(l) && l.length) return { items: l, origen: 'distrito' }; } catch (_) { /* la sugerida */ }
-  return { items: CARGOS_SUGERIDOS, origen: 'sugerido' };
+  let info = {}; try { info = JSON.parse(r?.cargos_info || '{}') || {}; } catch (_) { /* sin descripciones propias */ }
+  const descripciones = (items) => Object.fromEntries(items.map((x) => [x, info[x] || DESC_CARGOS[x] || '']));
+  try { const l = JSON.parse(r?.cargos || 'null'); if (Array.isArray(l) && l.length) return { items: l, origen: 'distrito', descripciones: descripciones(l) }; } catch (_) { /* la sugerida */ }
+  return { items: CARGOS_SUGERIDOS, origen: 'sugerido', descripciones: descripciones(CARGOS_SUGERIDOS) };
 }
 
 // El orden del día que usa un club: el de su distrito (si el distrito lo editó) o el sugerido

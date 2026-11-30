@@ -452,6 +452,29 @@ export default async function ({ check, newBusiness, newMember }) {
   check('Formatos: le llega al club de su programa y no al de otro programa', lfA.formatos.some((f) => f.id === fm.data.id) && !lfR.formatos.some((f) => f.id === fm.data.id));
   const encA = (await A.app('/api/formatos/encabezado')).data;
   check('Formatos: encabezado con el distrito y el club', encA.distrito.includes('4271') && encA.programa === 'Rotaract' && encA.club.startsWith('RTC '), JSON.stringify(encA));
+  // Diseño del documento (lo pone el distrito y lo ven los clubes) y Word → formato con IA
+  const dz = await D.app('/api/distrito/formato-diseno', { method: 'PUT', body: { color: '#123456', pie: 'Distrito 4271 · pie', firmas: 'Presidencia\nTesorería', numerar: false } });
+  const encZ = (await A.app('/api/formatos/encabezado')).data.diseno;
+  check('Formatos: diseño del distrito (colores, pie, firmas, numeración) llega al club; el club no lo cambia (403)', dz.status === 200 && encZ.color === '#123456' && encZ.pie === 'Distrito 4271 · pie' && encZ.firmas.length === 2 && encZ.numerar === false
+    && (await A.app('/api/distrito/formato-diseno', { method: 'PUT', body: { color: '#000000' } })).status === 403, JSON.stringify(encZ));
+  const qNom = fpl.plantilla.find((x) => x.tipo === 'parrafo' || x.tipo === 'texto');
+  const guionW = JSON.stringify({ titulo: 'Proyecto desde Word', respuestas: { [qNom.id]: 'Texto leído del documento', inventada: 'x' } });
+  const docTxt = new TextEncoder().encode(`Proyecto de huerta escolar para 40 niños del barrio. Objetivo: alimentación sana. [[GUION]]${guionW}[[/GUION]]`);
+  const imp = await A.app(`/api/formatos/importar?formato_id=${fm.data.id}&nombre=proyecto.txt`, { method: 'POST', body: docTxt, headers: raw });
+  const impE = imp.status === 201 ? (await A.app(`/api/formatos/envios/${imp.data.id}`)).data : null;
+  check('Formatos: Word → formato con IA crea un borrador con lo leído (solo preguntas del formato)', imp.status === 201 && impE?.estado === 'borrador' && impE.titulo === 'Proyecto desde Word' && impE.respuestas[qNom.id] === 'Texto leído del documento' && !impE.respuestas.inventada, JSON.stringify(imp.data));
+  if (imp.status === 201) await A.app(`/api/formatos/envios/${imp.data.id}`, { method: 'DELETE' });
+  // Proyectos del distrito: el distrito crea, el club se une y lo recibe en su Impacto
+  const dpj = await D.app('/api/distrito/proyectos', { method: 'POST', body: { nombre: 'Jornada distrital de salud', aporte_sugerido: '5 voluntarios' } });
+  const dpA = (await A.app('/api/club/proyectos-distrito')).data.rows.find((x) => x.id === dpj.data.id);
+  const dpU = await A.app(`/api/club/proyectos-distrito/${dpj.data.id}/unirme`, { method: 'POST', body: { aporte: 'Voluntarios', socios: 4 } });
+  const dpD = (await D.app('/api/distrito/proyectos')).data.rows.find((x) => x.id === dpj.data.id);
+  check('Proyectos del distrito: el club lo ve, se une (proyecto en su Impacto), el distrito lo ve; no se une dos veces (409) ni se borra con clubes (409)', !!dpA && !dpA.unido && dpU.status === 201
+    && !!(await A.app(`/api/impacto/proyectos/${dpU.data.proyecto_local_id}`)).data && dpD.clubes.some((x) => x.club_id === A.id)
+    && (await A.app(`/api/club/proyectos-distrito/${dpj.data.id}/unirme`, { method: 'POST', body: {} })).status === 409
+    && (await D.app(`/api/distrito/proyectos/${dpj.data.id}`, { method: 'DELETE' })).status === 409, JSON.stringify({ u: dpU.status, d: dpD?.clubes }));
+  const crg = (await D.app('/api/distrito/cargos')).data;
+  check('Cargos con descripción (sugerida) y orden del día con quién lo dirige', crg.descripciones['Presidente/a del club']?.length > 20 && (await D.app('/api/distrito/orden')).data.sugerido[0].quien === 'Presidencia');
   const fe = await A.app('/api/formatos/envios', { method: 'POST', body: { formato_id: fm.data.id, titulo: 'Huerta comunitaria' } });
   const secF = fpl.plantilla, sid = (t) => secF.find((s) => s.titulo === t).id;
   const resp = { [sid('Área de interés')]: 'Medio ambiente', [sid('Avenida de servicio')]: 'Servicio en la comunidad', [sid('Tipo de proyecto')]: 'Del club', [sid('Comunidad beneficiada')]: 'Barrio La Esperanza', [sid('Fecha de inicio')]: '2027-02-01', [sid('Responsable del proyecto')]: 'Ana',

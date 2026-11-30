@@ -522,17 +522,29 @@ DW.ready.then(async (me) => {
   const F = window.ROFmt;
   async function pintarDistrito() {
     view.innerHTML = '<div class="dw-card text-body-secondary">Cargando…</div>';
-    let d, e;
-    try { [d, e] = await Promise.all([api('/api/formatos'), F.encabezado()]); } catch (x) { view.innerHTML = `<div class="dw-card">${esc(x.message)}</div>`; return; }
+    let d, e, dp = { rows: [] };
+    try { [d, e, dp] = await Promise.all([api('/api/formatos'), F.encabezado(), api('/api/club/proyectos-distrito').catch(() => ({ rows: [] }))]); } catch (x) { view.innerHTML = `<div class="dw-card">${esc(x.message)}</div>`; return; }
+    const DPE = { convocatoria: ['soon', 'Abierto a clubes'], en_curso: ['ok', 'En curso'], finalizado: ['free', 'Finalizado'] };
+    const dpHtml = dp.rows.length ? `<div class="ro-h"><i class="bi bi-star-fill me-1" style="color:var(--dw-p)"></i>Proyectos del distrito</div>
+      <p class="small text-body-secondary">Proyectos que organiza el distrito. Si el club se une, el proyecto llega a tus <b>Proyectos</b> para manejar sus tareas, finanzas y beneficiarios.</p>
+      <div class="row g-2 mb-4">${dp.rows.map((p) => `<div class="col-md-6"><div class="dw-card h-100" style="${p.unido ? 'border-color:#198754' : ''}">
+        <div class="d-flex align-items-start gap-2"><b class="flex-grow-1">${esc(p.nombre)}</b>${p.unido ? '<span class="badge text-bg-success">El club está</span>' : C.chip(...(DPE[p.estado] || DPE.convocatoria))}</div>
+        <div class="small text-body-secondary">${[p.area, p.lugar, p.fecha_inicio ? C.day(p.fecha_inicio) : ''].filter(Boolean).map(esc).join(' · ')}</div>
+        ${p.descripcion ? `<p class="small mt-2 mb-1">${esc(p.descripcion)}</p>` : ''}
+        ${p.aporte_sugerido ? `<div class="small"><i class="bi bi-hand-thumbs-up me-1"></i><b>Se pide a cada club:</b> ${esc(p.aporte_sugerido)}</div>` : ''}
+        <div class="small text-body-secondary mt-1">${p.clubes.length ? `Clubes: ${esc(p.clubes.join(', '))}` : 'Sé el primer club en unirse.'}</div>
+        ${M ? (p.unido ? `<div class="d-flex gap-2 mt-2">${p.proyecto_local_id ? `<button class="btn btn-sm btn-outline-primary" data-ir-p="${p.proyecto_local_id}">Abrir en mis proyectos</button>` : ''}<button class="btn btn-sm btn-light" data-dpsalir="${p.id}">Salir</button></div>`
+          : ['convocatoria', 'en_curso'].includes(p.estado) ? `<button class="btn btn-sm btn-primary mt-2" data-dpunir="${p.id}"><i class="bi bi-plus-lg me-1"></i>Unir al club</button>` : '') : ''}</div></div>`).join('')}</div>` : '';
     F.css();
     const porFormato = (id) => d.envios.filter((x) => x.formato_id === id).length;
     view.innerHTML = `<div class="dw-card mb-3 d-flex gap-3 align-items-center flex-wrap">${e.logo ? `<img src="${esc(e.logo)}" alt="" style="height:52px;width:auto">` : '<span class="fmt-logo-i" style="width:52px;height:52px;font-size:1.6rem;background:#17458f;color:#f7a81b"><i class="bi bi-gear-wide-connected"></i></span>'}
         <div class="flex-grow-1"><h2 class="h5 mb-0">Formatos del ${esc(e.distrito)}</h2><div class="small text-body-secondary">Presenta tus proyectos al distrito con su formato oficial. Se llena como un documento, se guarda solo y se envía cuando esté listo.</div></div></div>
-      <div class="ro-h">Formatos disponibles</div>
+      ${dpHtml}<div class="ro-h">Formatos disponibles</div>
       ${d.formatos.length ? `<div class="row g-2 mb-4">${d.formatos.map((f) => `<div class="col-md-6 col-xl-4"><div class="fmt-card h-100"><i class="bi bi-file-earmark-text"></i><div class="flex-grow-1 min-w-0">
           <b class="d-block">${esc(f.nombre)}</b><span class="small text-body-secondary">${f.preguntas} preguntas${f.fecha_limite ? ` · hasta el ${esc(F.fechaLarga(f.fecha_limite))}` : ''}${porFormato(f.id) ? ` · ${porFormato(f.id)} del club` : ''}</span>
           ${f.descripcion ? `<p class="small mb-2 mt-1 text-body-secondary" style="white-space:pre-wrap">${esc(f.descripcion)}</p>` : ''}
-          ${M ? `<button class="btn btn-sm btn-primary mt-1" data-fnuevo="${f.id}"><i class="bi bi-pencil-square me-1"></i>Llenar formato</button>` : ''}</div></div></div>`).join('')}</div>`
+          ${M ? `<div class="d-flex flex-wrap gap-1 mt-1"><button class="btn btn-sm btn-primary" data-fnuevo="${f.id}"><i class="bi bi-pencil-square me-1"></i>Llenar formato</button><button class="btn btn-sm btn-outline-primary" data-fword="${f.id}" title="Sube tu documento de Word y la IA lo pasa a este formato"><i class="bi bi-file-earmark-word me-1"></i>Desde un Word</button></div>` : ''}</div></div></div>`).join('')}</div>
+        ${M ? '<p class="small text-body-secondary mb-4"><i class="bi bi-stars me-1"></i><b>Desde un Word:</b> si ya tienes el proyecto escrito, súbelo (.docx) y la IA lo lee y lo pasa al formato aprobado por el distrito. Queda en borrador para que lo revises y completes antes de enviarlo.</p>' : ''}`
         : `<div class="dw-card mb-4">${window.App.empty('bi-file-earmark-text', 'Tu distrito aún no ha publicado formatos. Cuando lo haga, aparecen aquí para presentar proyectos.')}</div>`}
       <div class="ro-h">Lo que ha presentado el club</div>
       ${d.envios.length ? `<div class="dw-card p-0">${d.envios.map((x) => `<button type="button" class="d-flex gap-3 align-items-center w-100 text-start border-0 border-bottom bg-transparent p-3 text-reset" data-fver="${x.id}">
@@ -544,7 +556,35 @@ DW.ready.then(async (me) => {
     view.onclick = (ev) => {
       const n = ev.target.closest('[data-fnuevo]'); if (n) return abrirEnvio(null, Number(n.dataset.fnuevo));
       const v = ev.target.closest('[data-fver]'); if (v) return abrirEnvio(Number(v.dataset.fver));
+      const ip = ev.target.closest('[data-ir-p]'); if (ip) return abrir(Number(ip.dataset.irP));
+      const w = ev.target.closest('[data-fword]'); if (w) return desdeWord(Number(w.dataset.fword));
+      const u = ev.target.closest('[data-dpunir]'); if (u) return unirDP(dp.rows.find((x) => String(x.id) === u.dataset.dpunir));
+      const sa = ev.target.closest('[data-dpsalir]'); if (sa) return salirDP(dp.rows.find((x) => String(x.id) === sa.dataset.dpsalir));
     };
+  }
+  async function unirDP(p) {
+    const out = await C.form({ title: `Unir el club a «${p.nombre}»`, fields: [{ k: 'aporte', label: 'Con qué aporta el club', type: 'long', placeholder: p.aporte_sugerido || 'Voluntarios, dinero, materiales, difusión…' },
+      { k: 'responsable', label: 'Responsable en el club', type: 'text' }, { k: 'socios', label: 'Socios que participan', type: 'int' }], okText: 'Unir al club' });
+    if (!out) return;
+    try { const r = await api(`/api/club/proyectos-distrito/${p.id}/unirme`, { method: 'POST', body: out }); toast('¡Listo! El proyecto ya está en tus Proyectos'); if (r.proyecto_local_id) return abrir(r.proyecto_local_id); pintarDistrito(); } catch (x) { toast(x.message, false); }
+  }
+  async function salirDP(p) {
+    if (!(await window.App.confirm({ title: `¿Sacar al club de «${p.nombre}»?`, text: 'El distrito deja de contar al club. El proyecto sigue en tus Proyectos con lo que ya registraste.', ok: 'Salir' }))) return;
+    try { await api(`/api/club/proyectos-distrito/${p.id}/unirme`, { method: 'DELETE' }); toast('El club salió del proyecto'); pintarDistrito(); } catch (x) { toast(x.message, false); }
+  }
+  // Word → formato con IA: sube el .docx, la IA llena las preguntas y queda un borrador para revisar
+  async function desdeWord(formatoId) {
+    const f = await new Promise((res) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.docx,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain'; i.onchange = () => res(i.files[0] || null); i.click(); });
+    if (!f) return;
+    if (f.size > 10 * 1024 * 1024) return toast('El documento pesa más de 10 MB', false);
+    toast('Leyendo el documento con IA… puede tardar un poco');
+    try {
+      const r = await fetch(`/api/formatos/importar?formato_id=${formatoId}&nombre=${encodeURIComponent(f.name)}`, { method: 'POST', credentials: 'same-origin', headers: { 'x-app': '1', 'content-type': 'application/octet-stream' }, body: f });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
+      toast(`Listo: la IA llenó ${d.llenas} de ${d.preguntas} preguntas. Revisa y completa antes de enviar.`);
+      abrirEnvio(d.id);
+    } catch (x) { toast(x.message, false); }
   }
 
   // Página del formato: llenar (borrador o devuelto) o leer (enviado, aprobado, no aprobado). Se guarda solo mientras se escribe.

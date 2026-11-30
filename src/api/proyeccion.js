@@ -50,12 +50,14 @@ export function routes(r) {
     const d = await distritoOError(c), q = Number(c.url.searchParams.get('anio')), anio = Number.isInteger(q) && q > 2000 ? q : anioRotarioDe(today());
     const [ini, fin] = rango(anio), P = enDistrito(c.env, d.codigo, d.programa);
     const cols = 'p.id, p.nombre, p.estado, p.fecha_inicio, p.fecha_fin, p.presupuesto, p.beneficiados, p.horas_servicio, p.financiador';
-    const [items, pd, pc] = await Promise.all([
+    const [items, pd, pc, dp] = await Promise.all([
       all(c.env, 'SELECT * FROM ro_proyeccion WHERE business_id = ? AND anio = ? ORDER BY tipo DESC, COALESCE(mes, \'9999\'), id', c.businessId, anio),
       all(c.env, `SELECT ${cols} FROM ro_proyectos p WHERE p.business_id = ? AND ${enAnio} ORDER BY COALESCE(p.fecha_inicio, '9999'), p.nombre`, c.businessId, ini, fin, fin, ini),
       all(c.env, `SELECT ${cols}, b.name club FROM ro_proyectos p JOIN businesses b ON b.id = p.business_id WHERE p.${EN_DISTRITO} AND ${enAnio} ORDER BY COALESCE(p.fecha_inicio, '9999'), b.name, p.nombre`, ...P, ini, fin, fin, ini),
+      all(c.env, `SELECT p.id, p.nombre, p.estado, p.fecha_inicio, p.fecha_fin, p.presupuesto, p.meta_beneficiados beneficiados, (SELECT COUNT(*) FROM ro_dproyectos_clubes x WHERE x.proyecto_id = p.id) clubes
+        FROM ro_dproyectos p WHERE p.business_id = ? AND p.estado <> 'cancelado' AND ${enAnio} ORDER BY COALESCE(p.fecha_inicio, '9999')`, c.businessId, ini, fin, fin, ini),
     ]);
-    return json({ anio, nombre: `${anio}-${anio + 1}`, meses: mesesDelAnio(anio), items, proyectos_distrito: pd, proyectos_clubes: pc });
+    return json({ anio, nombre: `${anio}-${anio + 1}`, meses: mesesDelAnio(anio), items, proyectos_distrito: [...dp.map((p) => ({ ...p, con_clubes: true })), ...pd], proyectos_clubes: pc });
   });
   r.post('/api/distrito/proyeccion', 'manager', async (c) => {
     await distritoOError(c);

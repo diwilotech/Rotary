@@ -11,6 +11,14 @@ window.ROFmt = (function () {
   const fechaLarga = (d) => (d ? new Date(`${String(d).slice(0, 10)}T12:00:00`).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
   let enc = null;
   const encabezado = async () => (enc ||= await api('/api/formatos/encabezado').catch(() => ({ distrito: 'Distrito', programa: '' })));
+  const olvidar = () => { enc = null; };
+  // Diseño del distrito (colores, subtítulo, lema, pie, firmas, numeración); sin diseño, el de siempre
+  const Z = (e) => ({ color: '#17458f', acento: '#f7a81b', subtitulo: 'Formato oficial', lema: '', pie: '', firmas: ['Presidencia del club', 'Responsable del proyecto'], numerar: true, mostrar_fecha: true, ...(e.diseno || {}) });
+  const paginas = (z) => {
+    document.getElementById('ro-fmt-pag')?.remove();
+    if (z.numerar) document.head.insertAdjacentHTML('beforeend', `<style id="ro-fmt-pag">@media print{@page{margin:16mm 14mm 18mm;@bottom-right{content:"Página " counter(page) " de " counter(pages);font:9pt Georgia,serif;color:#555}}}</style>`);
+  };
+  const cabT = (e, z) => `<div class="fmt-cab-t"><div class="d">${esc(e.distrito)}</div><div class="p">${esc(e.programa)}${e.programa && z.subtitulo ? ' · ' : ''}${esc(z.subtitulo)}</div>${z.lema ? `<div class="p" style="font-style:italic">${esc(z.lema)}</div>` : ''}</div>`;
 
   function css() {
     if (document.getElementById('ro-fmt-css')) return;
@@ -98,14 +106,15 @@ window.ROFmt = (function () {
       return `<div class="fmt-q"><label for="${id}" id="${id}_l">${lab}</label>${ayuda}${inp}</div>`;
     };
     const fecha = x.enviado_at ? fechaLarga(new Date(x.enviado_at).toISOString()) : fechaLarga(new Date().toISOString());
-    return `<div class="fmt-hoja"><div class="fmt-cab">${logoHtml(e)}<div class="fmt-cab-t"><div class="d">${esc(e.distrito)}</div><div class="p">${esc(e.programa)}${e.programa ? ' · ' : ''}Formato oficial</div></div></div>
+    const z = Z(e); paginas(z);
+    return `<div class="fmt-hoja" style="--az:${z.color};--oro:${z.acento}"><div class="fmt-cab">${logoHtml(e)}${cabT(e, z)}</div>
       <h2 class="fmt-tit">${esc(x.formato_nombre || 'Formato')}</h2>${x.descripcion ? `<p class="fmt-desc">${esc(x.descripcion)}</p>` : ''}
       <div class="fmt-datos"><div><small>Club</small><b>${esc(x.club || e.club || 'Club')}</b></div>
         <div style="grid-column:span 2"><small>Nombre del proyecto</small>${L ? `<input class="form-control" name="titulo" value="${esc(x.titulo || '')}" placeholder="Escribe el nombre del proyecto" required aria-label="Nombre del proyecto">` : `<b>${esc(x.titulo || '')}</b>`}</div>
-        <div><small>${x.enviado_at ? 'Fecha de envío' : 'Fecha'}</small><b>${esc(fecha)}</b></div>${x.fecha_limite ? `<div><small>Fecha límite</small><b>${esc(fechaLarga(x.fecha_limite))}</b></div>` : ''}</div>
+        ${z.mostrar_fecha ? `<div><small>${x.enviado_at ? 'Fecha de envío' : 'Fecha'}</small><b>${esc(fecha)}</b></div>` : ''}${x.fecha_limite ? `<div><small>Fecha límite</small><b>${esc(fechaLarga(x.fecha_limite))}</b></div>` : ''}</div>
       ${(x.secciones || []).map(q).join('')}
-      <div class="fmt-firma"><div>Presidencia del club</div><div>Responsable del proyecto</div></div>
-      <div class="fmt-pie"><span>${esc(e.distrito)}${e.programa ? ` · ${esc(e.programa)}` : ''}</span><span>${esc(x.formato_nombre || '')}</span><span>CD Rotary</span></div></div>`;
+      ${z.firmas.length ? `<div class="fmt-firma">${z.firmas.map((f) => `<div>${esc(f)}</div>`).join('')}</div>` : ''}
+      <div class="fmt-pie">${z.pie ? `<span>${esc(z.pie)}</span>` : `<span>${esc(e.distrito)}${e.programa ? ` · ${esc(e.programa)}` : ''}</span>`}<span>${esc(x.formato_nombre || '')}</span><span>CD Rotary</span></div></div>`;
   }
 
   // Lee lo escrito en la hoja
@@ -163,7 +172,7 @@ window.ROFmt = (function () {
           <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="fm_a" data-g="activo" ${st.activo ? 'checked' : ''}><label class="form-check-label small" for="fm_a">Disponible para los clubes</label></div>
           <span class="ms-auto d-flex gap-1">${plantilla ? '<button type="button" class="btn btn-sm btn-light" data-plantilla title="Reemplaza las preguntas por la plantilla sugerida"><i class="bi bi-magic me-1"></i>Plantilla sugerida</button>' : ''}</span>
           <div class="small text-danger w-100" data-err></div></div>
-        <div class="fmt-fondo"><div class="fmt-hoja fmt-hoja--ed"><div class="fmt-cab">${logoHtml(e)}<div class="fmt-cab-t"><div class="d">${esc(e.distrito)}</div><div class="p">${esc(e.programa)}${e.programa ? ' · ' : ''}Formato oficial</div></div></div>
+        <div class="fmt-fondo"><div class="fmt-hoja fmt-hoja--ed" style="--az:${Z(e).color};--oro:${Z(e).acento}"><div class="fmt-cab">${logoHtml(e)}${cabT(e, Z(e))}</div>
           <h2 class="fmt-tit"><span contenteditable="true" data-g="nombre" data-ph="Nombre del formato">${esc(st.nombre)}</span></h2>
           <p class="fmt-desc"><span contenteditable="true" data-g="descripcion" data-multi="1" data-ph="Instrucciones para los clubes (opcional): qué deben presentar y cómo se revisa">${esc(st.descripcion)}</span></p>
           <div class="fmt-datos fmt-prev"><div><small>Club</small><b>Nombre del club</b></div><div style="grid-column:span 2"><small>Nombre del proyecto</small><b>Lo escribe el club</b></div><div><small>Fecha</small><b>${esc(fechaLarga(new Date().toISOString()))}</b></div></div>
@@ -232,5 +241,5 @@ window.ROFmt = (function () {
 
   function imprimir() { window.print(); }
 
-  return { hoja, leer, autoAlto, constructor, encabezado, chip, EST, imprimir, css, fechaLarga };
+  return { hoja, leer, autoAlto, constructor, encabezado, olvidar, chip, EST, imprimir, css, fechaLarga };
 })();

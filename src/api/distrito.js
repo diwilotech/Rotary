@@ -9,7 +9,7 @@ import { json, readJson, HttpError } from '../lib/http.js';
 import { all, one, today, cast } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
 import { cobroCuota, limpiarDescuentos, limpiarPago, pagoPublico, sociosCorte, limpiarCorte } from '../lib/cobros.js';
-import { PAGA_CUOTA, EN_DISTRITO, enDistrito, ORDEN_DIA, ordenDelDia, distritoDe, clubesDelDistrito, anioRotarioDe, mesesDelAnio, obligacionesClub, saldos, cartera, cargoOrden, cargosDe, CARGOS_SUGERIDOS, logoHorizontal, PROGRAMAS } from '../lib/rotaract.js';
+import { PAGA_CUOTA, EN_DISTRITO, enDistrito, ORDEN_DIA, ordenDelDia, distritoDe, clubesDelDistrito, anioRotarioDe, mesesDelAnio, obligacionesClub, saldos, cartera, cargoOrden, cargosDe, CARGOS_SUGERIDOS, DESC_CARGOS, logoHorizontal, PROGRAMAS } from '../lib/rotaract.js';
 
 export async function distritoOError(c) {
   const d = await distritoDe(c.env, c.businessId);
@@ -93,13 +93,14 @@ export function routes(r) {
   });
 
   /* Cargos de la junta: el distrito define la lista y los clubes de su programa los asignan */
-  r.get('/api/distrito/cargos', 'tenant', async (c) => { await distritoOError(c); return json({ ...(await cargosDe(c.env, c.businessId)), sugerido: CARGOS_SUGERIDOS }); });
+  r.get('/api/distrito/cargos', 'tenant', async (c) => { await distritoOError(c); return json({ ...(await cargosDe(c.env, c.businessId)), sugerido: CARGOS_SUGERIDOS, desc_sugeridas: DESC_CARGOS }); });
   r.put('/api/distrito/cargos', 'manager', async (c) => {
     await distritoOError(c);
     const b = await readJson(c.req), items = [...new Set((Array.isArray(b.items) ? b.items : []).map((x) => cast('cargo', 'text', x)).filter((x) => x && !/^soci[oa]$/i.test(x)))].slice(0, 60);
     if (b.items?.length && !items.some((x) => cargoOrden(x) === 1)) throw new HttpError(400, 'La lista debe tener la presidencia del club (por ejemplo «Presidente/a del club»)');
-    await c.env.DB.prepare('INSERT INTO ro_club_config (business_id, es_distrito, cargos, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT(business_id) DO UPDATE SET cargos = excluded.cargos, updated_at = excluded.updated_at')
-      .bind(c.businessId, items.length ? JSON.stringify(items) : null, Date.now()).run();
+    const info = Object.fromEntries(items.map((x) => [x, cast('descripcion', 'long', b.descripciones?.[x] || '') || '']).filter(([, v]) => v));
+    await c.env.DB.prepare('INSERT INTO ro_club_config (business_id, es_distrito, cargos, cargos_info, updated_at) VALUES (?, 1, ?, ?, ?) ON CONFLICT(business_id) DO UPDATE SET cargos = excluded.cargos, cargos_info = excluded.cargos_info, updated_at = excluded.updated_at')
+      .bind(c.businessId, items.length ? JSON.stringify(items) : null, JSON.stringify(info), Date.now()).run();
     await audit(c, 'Cambió los cargos de la junta de los clubes', { modulo: 'distrito' });
     return json({ ok: true, ...(await cargosDe(c.env, c.businessId)) });
   });
@@ -109,7 +110,7 @@ export function routes(r) {
   r.put('/api/distrito/orden', 'manager', async (c) => {
     await distritoOError(c);
     const b = await readJson(c.req), items = (Array.isArray(b.items) ? b.items : []).slice(0, 30)
-      .map((i) => ({ titulo: cast('titulo', 'text', i.titulo), detalle: cast('detalle', 'long', i.detalle) || '' })).filter((i) => i.titulo);
+      .map((i) => ({ titulo: cast('titulo', 'text', i.titulo), quien: cast('quien', 'text', i.quien || '') || '', detalle: cast('detalle', 'long', i.detalle) || '' })).filter((i) => i.titulo);
     await c.env.DB.prepare('INSERT INTO ro_club_config (business_id, es_distrito, orden_dia, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT(business_id) DO UPDATE SET orden_dia = excluded.orden_dia, updated_at = excluded.updated_at')
       .bind(c.businessId, items.length ? JSON.stringify(items) : null, Date.now()).run();
     await audit(c, 'Cambió el orden del día de las reuniones del distrito', { modulo: 'distrito' });
