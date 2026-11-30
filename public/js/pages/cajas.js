@@ -102,8 +102,9 @@ DW.ready.then(async (me) => {
       ${C.meter(p.pagado, p.total_obligaciones || 1)}
       <div class="small mt-1">Por pagar <b>${C.money(p.por_pagar)}</b> · en caja ${C.money(p.saldo)} · ${p.falta ? `<b class="text-danger">faltan ${C.money(p.falta)}</b>` : '<b class="text-success">alcanza</b>'}</div>
       ${p.cuota_mes ? `<div class="small text-body-secondary">Cuotas de socios proyectadas: ${C.money(p.cuota_mes)} al mes${p.meses_para_cubrir ? ` · cubren lo que falta en ${p.meses_para_cubrir} ${p.meses_para_cubrir === 1 ? 'mes' : 'meses'}` : ''}</div>` : ''}
-      ${delDistrito(p)}
+      ${delDistrito(p)}<div data-myr></div>
       <div class="ro-h">Inversión del club</div>`;
+    myRotary(top.querySelector('[data-myr]'));
     lista.innerHTML = `<div class="ro-rubros">${p.rubros.map((r) => `<div class="ro-rubro">
         <div class="d-flex align-items-center gap-2"><b class="flex-grow-1 text-truncate small" title="${esc(r.categoria)}">${esc(r.categoria)}</b>${C.chip(...OEST[r.estado])}</div>
         <div class="d-flex justify-content-between small"><span>${C.money(r.pagado)}${r.valor ? ` de ${C.money(r.valor)}` : ' invertido'}</span>${r.valor_distrito ? `<span class="text-body-secondary" title="Cuota distrital">incl. distrito ${C.money(r.valor_distrito)}</span>` : ''}</div>
@@ -111,6 +112,31 @@ DW.ready.then(async (me) => {
         ${W ? `<div class="d-flex gap-1 mt-1"><button class="btn btn-sm btn-primary py-0" data-rpagar="${esc(r.categoria)}"><i class="bi bi-cash me-1"></i>Pagar</button>
           <button class="btn btn-sm btn-light py-0" data-reditar="${esc(r.categoria)}"><i class="bi bi-pencil me-1"></i>Editar valor</button></div>` : ''}</div>`).join('')}</div>
       ${W ? '<button class="btn btn-sm btn-link px-0" data-ragregar><i class="bi bi-plus-lg me-1"></i>Otra obligación</button>' : ''}`;
+  }
+  /* ---------- Pago a My Rotary: el club paga en My Rotary y sube aquí el comprobante; el distrito lo aprueba ---------- */
+  const MYR_EST = { pendiente: ['soon', 'Sin comprobante'], enviado: ['soon', 'En revisión'], aprobado: ['ok', 'Aprobado'], rechazado: ['bad', 'Rechazado'] };
+  const valorMyR = (v, mon) => (v == null ? '' : mon === 'COP' ? C.money(v) : `US$ ${Number(v).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  let myr = [];
+  async function myRotary(el) {
+    if (!el) return;
+    try { myr = (await api('/api/club/myrotary')).rows; } catch { myr = []; }
+    if (!myr.length) { el.innerHTML = ''; return; }
+    el.innerHTML = myr.map((q) => `<div class="ro-dist">
+      <div class="d-flex align-items-start gap-2"><span class="ro-cobro__i" style="width:36px;height:36px;font-size:1.05rem"><i class="bi bi-globe2"></i></span><div class="flex-grow-1 min-w-0"><b class="d-block">${esc(q.nombre)}</b>
+        <span class="small text-body-secondary">${[q.periodo, q.esperado != null ? `${valorMyR(q.valor_socio, q.moneda)} × ${q.socios} socios = ${valorMyR(q.esperado, q.moneda)}` : '', q.vence ? `hasta ${C.day(q.vence)}` : ''].filter(Boolean).map(esc).join(' · ')}</span></div>${C.chip(...MYR_EST[q.estado])}</div>
+      ${q.instrucciones ? `<div class="small mt-1">${esc(q.instrucciones)}</div>` : ''}
+      <div class="small mt-1">Se paga en <a href="https://my.rotary.org" target="_blank" rel="noopener">my.rotary.org</a> y aquí subes el comprobante para el distrito.</div>
+      ${q.comprobantes.map((c) => `<div class="d-flex align-items-center gap-2 flex-wrap small mt-1"><i class="bi bi-file-earmark-check"></i>${C.day(c.fecha)}${c.monto != null ? ` · ${esc(String(c.monto))}` : ''}${c.archivo ? ` <a href="${c.archivo}" target="_blank" rel="noopener">Ver</a>` : ''} ${C.chip(...MYR_EST[c.estado])}${c.nota ? `<span class="text-danger">${esc(c.nota)}</span>` : ''}</div>`).join('')}
+      ${W && q.estado !== 'aprobado' ? `<button class="btn btn-primary btn-sm mt-2" data-mysub="${q.id}"><i class="bi bi-upload me-1"></i>${q.comprobantes.length ? 'Subir otro comprobante' : 'Subir comprobante'}</button>` : ''}</div>`).join('');
+  }
+  async function subirMyR(id) {
+    const q = myr.find((x) => String(x.id) === String(id)); if (!q) return;
+    const out = await C.form({ title: `Comprobante: ${q.nombre}`, fields: [{ k: 'fecha', label: 'Fecha del pago', type: 'date', required: true }, { k: 'monto', label: `Valor pagado (${q.moneda})`, type: q.moneda === 'COP' ? 'money' : 'usd' }, { k: 'socios', label: 'Socios pagados', type: 'int' }],
+      values: { fecha: C.todayCo(), monto: q.esperado ?? '', socios: q.socios }, okText: 'Elegir archivo' });
+    if (!out) return;
+    const f = await RO.elegirArchivo(); if (!f) return;
+    const qs = new URLSearchParams({ fecha: out.fecha, ...(out.monto !== '' && out.monto != null ? { monto: out.monto } : {}), ...(out.socios !== '' && out.socios != null ? { socios: out.socios } : {}) });
+    try { await RO.subir(`/api/club/myrotary/${q.id}/comprobante?${qs}`, f); toast('Comprobante enviado al distrito'); myRotary(view.querySelector('[data-myr]')); } catch (x) { toast(x.message, false); }
   }
   /* ---------- Del distrito: cuota distrital (descuentos, plan de cuotas) y bonos, con sus datos de pago ---------- */
   const DEST = { pagada: ['ok', 'Pagada'], pendiente: ['soon', 'Pendiente'], vencida: ['bad', 'Vencida'] };
@@ -243,6 +269,7 @@ DW.ready.then(async (me) => {
     const dp = e.target.closest('[data-dpagar]'); if (dp) { const q = cuotasD(pro).find((x) => String(x.id) === dp.dataset.dpagar); return pagarDistrito(`/api/cajas/distrital/${q.id}/pagar`, `Pagar: ${q.nombre}`, dp.dataset.monto ? Number(dp.dataset.monto) : q.oferta ? Math.max(0, q.oferta.monto - q.pagado) : q.a_pagar || q.saldo); }
     const bp = e.target.closest('[data-bpagar]'); if (bp) { const b = bonosD(pro).find((x) => String(x.id) === bp.dataset.bpagar); return pagarDistrito(`/api/cajas/bonos/${b.id}/pagar`, `Pagar: ${b.nombre}`, b.saldo); }
     const pl = e.target.closest('[data-dplan]'); if (pl) { try { await api(`/api/cajas/distrital/${pl.dataset.dplan}/plan`, { method: 'POST', body: { cuotas: Number(pl.dataset.n) } }); toast(Number(pl.dataset.n) > 1 ? `Plan de ${pl.dataset.n} cuotas elegido` : 'Pagarás de contado'); await cargar(); } catch (x) { toast(x.message, false); } return; }
+    const ms = e.target.closest('[data-mysub]'); if (ms) return subirMyR(ms.dataset.mysub);
     const re = e.target.closest('[data-reditar]'); if (re) return editarValor(re.dataset.reditar);
     if (e.target.closest('[data-ragregar]')) return agregar();
     const b = e.target.closest('[data-caja]'); if (!b || b.dataset.caja === caja) return;

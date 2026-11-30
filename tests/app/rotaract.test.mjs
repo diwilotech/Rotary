@@ -327,6 +327,22 @@ export default async function ({ check, newBusiness, newMember }) {
     && (await D.app(`/api/distrito/bonos/${bo.data.id}/clubes/${B.id}`, { method: 'PUT', body: { asignados: 1 } })).status === 404);
   check('Inicio del club: aviso de bonos por pagar', (await A.app('/api/club/resumen')).data.alertas.some((a) => a.texto.startsWith('Bonos del distrito')));
   check('Distrito: no se borra un bono ya vendido (409)', (await D.app(`/api/distrito/bonos/${bo.data.id}`, { method: 'DELETE' })).status === 409);
+  // Proyección del año rotario y Pago a My Rotary (el club sube el comprobante, el distrito lo aprueba)
+  const pyA = (await D.app('/api/distrito/proyeccion')).data, mesPy = pyA.meses[2];
+  const piA = await D.app('/api/distrito/proyeccion', { method: 'POST', body: { anio: pyA.anio, tipo: 'proyecto', concepto: 'Conferencia distrital', monto: 5000000, mes: mesPy } });
+  check('Proyección: ítem del distrito en su mes; fuera del año rotario 400; el club no entra (403)', piA.status === 201
+    && (await D.app('/api/distrito/proyeccion')).data.items.some((x) => x.id === piA.data.id && x.tipo === 'proyecto')
+    && (await D.app('/api/distrito/proyeccion', { method: 'POST', body: { anio: pyA.anio, concepto: 'x', monto: 1, mes: `${pyA.anio}-01` } })).status === 400
+    && (await A.app('/api/distrito/proyeccion')).status === 403);
+  const myq = await D.app('/api/distrito/myrotary', { method: 'POST', body: { nombre: 'Cuotas RI prueba', valor_socio: 34.5, moneda: 'USD' } });
+  const mya = (await A.app('/api/club/myrotary')).data.rows.find((x) => x.id === myq.data.id);
+  const myc = await A.app(`/api/club/myrotary/${myq.data.id}/comprobante?nombre=recibo.png&monto=69`, { method: 'POST', body: PNGF, headers: raw });
+  const myd = (await D.app('/api/distrito/myrotary')).data.rows.find((x) => x.id === myq.data.id)?.clubes.find((x) => x.club_id === A.id);
+  const myok = await D.app(`/api/distrito/myrotary/comprobantes/${myc.data?.id}`, { method: 'PATCH', body: { estado: 'aprobado' } });
+  check('My Rotary: el club lo ve, sube comprobante, el distrito lo ve y aprueba; B no ve el archivo; no se borra con comprobantes', !!mya && mya.estado === 'pendiente' && myc.status === 201
+    && myd?.estado === 'enviado' && myok.status === 200 && (await A.app('/api/club/myrotary')).data.rows.find((x) => x.id === myq.data.id).estado === 'aprobado'
+    && (await A.app(`/api/myrotary/comprobantes/${myc.data.id}/archivo`)).status === 200 && (await B.app(`/api/myrotary/comprobantes/${myc.data.id}/archivo`)).status === 404
+    && (await D.app(`/api/distrito/myrotary/${myq.data.id}`, { method: 'DELETE' })).status === 409, JSON.stringify({ a: mya?.estado, c: myc.status, d: myd?.estado, ok: myok.status }));
   // Cobros: descuentos por pronto pago y planes en cuotas, datos de pago, bonos por socio y pagos desde la Caja menor
   const manana = new Date(Date.now() + 864e5).toISOString().slice(0, 10), vd = 30000 + Math.floor(Math.random() * 900) * 100;
   check('Cobros: un QR que no es del distrito se rechaza (400)', (await D.app('/api/distrito/cuotas', { method: 'POST', body: { nombre: 'x', valor_socio: vd, vence, pago: { qr_key: 'otro/qr.png' } } })).status === 400);
