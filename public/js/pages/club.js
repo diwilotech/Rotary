@@ -103,6 +103,22 @@
       });
     },
     // Datos de pago que pone el distrito (QR, llave Bre-B, cuenta): tarjeta con botones de copiar. p = { qr, llave, banco, tipo_cuenta, numero, titular, documento, instrucciones }
+    // Cuota distrital en tres líneas, con el valor al final: en cuotas (plan), pago completo con descuento (pronto pago) y sin descuento.
+    // base = valor por socio (vista del distrito) o total del club (su app). sel = la opción que va usando el club. pagar(f) = botón opcional.
+    opcionesPago(d, base, vence, { sel = null, pagar = null } = {}) {
+      const C = window.App.Crud, plan = (d?.planes || [])[0], pr = (d?.pronto || [])[0], fijo = !!plan?.fechas, rd = fijo ? Math.round : (n) => Math.round(n / 100) * 100;
+      const filas = [];
+      if (plan) {
+        const n = plan.cuotas, una = Math.round(base / n);
+        const montos = Array.from({ length: n }, (_, i) => (fijo ? Math.round((i === n - 1 ? base - una * (n - 1) : una) * (1 - plan.pct / 100)) : rd(rd(base * (1 - plan.pct / 100)) / n)));
+        filas.push({ k: 'cuotas', ic: 'bi-calendar3', t: `En ${n} cuotas`, s: `${n} × ${C.money(montos[0])}${fijo ? ` · ${plan.fechas.map((f) => C.day(f)).join(', ')}` : ''}${plan.pct ? ` · ${plan.pct}% menos${fijo ? ' en cada una pagada a tiempo' : ''}` : ''}`, v: montos.reduce((a, b) => a + b, 0) });
+      }
+      if (pr) filas.push({ k: 'completo', ic: 'bi-lightning-charge', t: 'Pago completo', s: `Todo antes del ${C.day(pr.hasta)}${pr.primera ? ' (o al día en la 1ª cuota)' : ''} · ${pr.pct}% de descuento`, v: rd(base * (1 - pr.pct / 100)) });
+      filas.push({ k: 'sin', ic: 'bi-receipt', t: 'Sin descuento', s: `Valor completo · vence ${C.day(vence)}`, v: base });
+      return `<div class="ro-ops">${filas.map((f) => `<div class="ro-op ${sel === f.k ? 'on' : ''}"><i class="bi ${f.ic}"></i><div class="ro-op__t"><b>${esc(f.t)}${sel === f.k ? ' <span class="badge text-bg-success">Elegida</span>' : ''}</b><small>${esc(f.s)}</small></div><b class="ro-op__v">${C.money(f.v)}</b>${pagar ? pagar(f) : ''}</div>`).join('')}</div>`;
+    },
+    // Cuál de las tres opciones va usando un club, según su cobro (motivo del mejor valor que ya le aplica). Sin pagos: ninguna.
+    opcionDe(x) { if (!x?.pagado) return null; return /^Pronto/.test(x.motivo || '') ? 'completo' : /cuota/i.test(x.motivo || '') ? 'cuotas' : 'sin'; },
     fichaPago(p, { qr = null, compacta = false } = {}) {
       if (!p) return '';
       const img = qr || p.qr, cp = (v, l) => `<div class="ro-pago__f"><small>${l}</small><span class="d-flex align-items-center gap-1"><b class="text-break">${esc(v)}</b><button type="button" class="btn btn-sm btn-link p-0 ms-auto" data-copiar="${esc(v)}" aria-label="Copiar ${l}"><i class="bi bi-copy"></i></button></span></div>`;
@@ -155,6 +171,9 @@
     .ro-vlist{display:grid;gap:8px}.ro-vclub{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:12px;border:1px solid var(--bs-border-color);border-left:5px solid var(--c);background:var(--bs-body-bg)}
     .ro-vclub__m{flex:1;min-width:0;display:grid;gap:5px}.ro-vbar{height:9px;border-radius:99px;background:color-mix(in srgb,var(--c) 14%,transparent);overflow:hidden}.ro-vbar span{display:block;height:100%;border-radius:99px;background:var(--c)}
     .ro-tickets{display:inline-flex;gap:1px;color:#D41367;font-size:.95rem;flex-wrap:wrap}
+    .ro-ops{display:grid;gap:8px}.ro-op{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;border:1px solid var(--bs-border-color)}.ro-op>i{font-size:1.15rem;color:var(--dw-p)}
+    .ro-op__t{flex:1;min-width:0;display:flex;flex-direction:column}.ro-op__t small{font-size:.74rem;color:var(--bs-secondary-color)}.ro-op__v{font-size:1.1rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .ro-op.on{border-color:#198754;background:rgba(25,135,84,.07)}.ro-op.on>i{color:#198754}@media (max-width:480px){.ro-op{flex-wrap:wrap}.ro-op .btn{width:100%}}
     .ro-org{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.ro-org__p{padding:10px 12px;border-radius:12px;border:1px solid var(--bs-border-color);display:flex;flex-direction:column;gap:2px}
     .ro-org__p small{font-size:.74rem;color:var(--bs-secondary-color)}.ro-org__p b{font-size:1.1rem;font-variant-numeric:tabular-nums}.ro-org__p span{font-size:.72rem;font-weight:600}
     .ro-org__p.ok{border-color:#198754;background:rgba(25,135,84,.07)}.ro-org__p.ok span{color:#157347}.ro-org__p.plan{background:rgba(var(--dw-p-rgb),.05)}.ro-org__p.full span{color:var(--bs-secondary-color)}@media (max-width:480px){.ro-pago{flex-direction:column;align-items:stretch}.ro-pago__qr{align-self:center}}</style>`);

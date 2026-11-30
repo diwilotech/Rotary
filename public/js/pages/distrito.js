@@ -105,14 +105,6 @@ DW.ready.then(async (me) => {
       <div class="ro-vclub__m"><div class="d-flex align-items-baseline gap-2 flex-wrap"><b class="text-truncate">${esc(x.club)}</b><span class="small text-body-secondary">${sub}</span><span class="ms-auto small fw-semibold" style="color:${col}">${(EST[est] || ['', ''])[1] || (est === 'pagada' ? 'Pagada' : 'Pendiente')}</span></div>
         <div class="ro-vbar"><span style="width:${p}%"></span></div>
         <div class="d-flex gap-2 flex-wrap small"><span><b>${C.money(x.pagado)}</b> de ${C.money(x.total)}</span>${extra}<span class="ms-auto text-body-secondary">${x.saldo ? `falta ${C.money(x.saldo)}` : '✓ al día'}</span></div></div>${boton}</div>`; };
-  const organiza = (q) => {
-    const d = q.descuentos || {}, base = q.tipo === 'por_club' ? q.valor_socio : null, fijo = (d.planes || []).some((x) => x.fechas), rd = fijo ? Math.round : (n) => Math.round(n / 100) * 100;
-    const pasos = [...(d.pronto || []).map((x) => ({ f: x.hasta, t: `Todo el año antes del ${C.day(x.hasta)}`, v: base != null ? C.money(rd(base * (1 - x.pct / 100))) : `−${x.pct}%`, k: 'ok', n: `${x.pct}% de descuento${x.primera ? ' · al día en la 1ª cuota' : ''}` })),
-      ...(d.planes || []).flatMap((x) => (x.fechas ? x.fechas.map((f, i) => ({ f, t: `Cuota ${i + 1} · ${C.day(f)}`, v: base != null ? C.money(rd(base / x.cuotas * (1 - x.pct / 100))) : `1/${x.cuotas}${x.pct ? ` −${x.pct}%` : ''}`, k: 'plan', n: x.pct ? `${x.pct}% menos si se paga a tiempo` : 'sin descuento' }))
-        : [{ f: '', t: `En ${x.cuotas} cuotas mensuales`, v: base != null ? `${x.cuotas} × ${C.money(rd(rd(base * (1 - x.pct / 100)) / x.cuotas))}` : `−${x.pct}%`, k: 'plan', n: x.pct ? `${x.pct}% de descuento` : 'sin descuento' }])),
-      { f: q.vence, t: `Completo, vence el ${C.day(q.vence)}`, v: base != null ? C.money(base) : `${C.money(q.valor_socio)} por socio`, k: 'full', n: 'sin descuento' }];
-    return `<div class="ro-org">${pasos.map((x) => `<div class="ro-org__p ${x.k}"><small>${esc(x.t)}</small><b>${x.v}</b><span>${esc(x.n)}</span></div>`).join('')}</div>`;
-  };
   const kpiCobros = (el, rows, tit) => { const tot = rows.reduce((t, q) => t + q.total, 0), pag = rows.reduce((t, q) => t + q.pagado, 0), cl = rows.flatMap((q) => q.clubes);
     C.kpis(el, [[`${tit}: a recaudar`, C.money(tot), `${rows.length} ${rows.length === 1 ? 'cobro' : 'cobros'}`, 'bi-cash-stack'], ['Recaudado', C.money(pag), tot ? `${Math.round((pag / tot) * 100)}% del total` : '—', 'bi-check2-circle'],
       ['Por recaudar', C.money(Math.max(0, tot - pag)), `${cl.filter((x) => x.estado === 'vencida').length} cobros vencidos en clubes`, 'bi-hourglass-split'], ['Clubes', C.num(t.clubes.length), `Distrito ${esc(t.codigo)}`, 'bi-diagram-3']]); };
@@ -120,8 +112,7 @@ DW.ready.then(async (me) => {
     view.innerHTML = '<div class="dw-card text-body-secondary">Cargando…</div>';
     const d = await api('/api/distrito/cuotas');
     cobrosCache.cuotas = d.rows;
-    view.innerHTML = `<div class="dw-grid dw-grid--kpi mb-3" data-k></div>
-      <p class="small text-body-secondary"><b>Por socio</b> (valor × socios activos que pagan cuota) o <b>por club</b> (valor fijo, p. ej. representación). Puedes dar <b>descuento por pronto pago</b> (si el club paga todo antes de una fecha; pasada la fecha se cobra completo) y <b>planes de pago en cuotas</b>. A cada club le llega en <b>Finanzas → Caja menor → Obligaciones</b>, con tus datos de pago, y la paga desde ahí.</p>
+    view.innerHTML = `<p class="small text-body-secondary"><b>Por socio</b> (valor × socios activos que pagan cuota) o <b>por club</b> (valor fijo, p. ej. representación). Puedes dar <b>descuento por pronto pago</b> (si el club paga todo antes de una fecha; pasada la fecha se cobra completo) y <b>planes de pago en cuotas</b>. A cada club le llega en <b>Finanzas → Caja menor → Obligaciones</b>, con tus datos de pago, y la paga desde ahí.</p>
       ${d.rows.length ? d.rows.map((q) => `<div class="dw-card mb-3 ro-cobro">
         <div class="d-flex align-items-start gap-3 flex-wrap"><span class="ro-cobro__i"><i class="bi bi-bank"></i></span>
           <div class="flex-grow-1 min-w-0"><div class="d-flex align-items-center gap-2 flex-wrap"><b class="fs-6">${esc(q.nombre)}</b>${q.tipo === 'por_club' ? '<span class="badge text-bg-light border">Por club</span>' : '<span class="badge text-bg-light border">Por socio</span>'}</div>
@@ -130,12 +121,11 @@ DW.ready.then(async (me) => {
           <div class="text-end"><div class="ro-cobro__v">${C.money(q.pagado)}</div><div class="small text-body-secondary">de ${C.money(q.total)}${q.base > q.total ? ` <s>${C.money(q.base)}</s>` : ''}</div><div class="small"><b>${q.pagaron}</b>/${q.clubes.length} clubes pagaron</div></div>
           ${M ? `<div class="d-flex gap-1"><button class="btn btn-sm btn-light" data-ed="${q.id}" aria-label="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light" data-del="${q.id}" aria-label="Borrar"><i class="bi bi-trash"></i></button></div>` : ''}</div>
         <div class="mt-2">${C.meter(q.pagado, q.total)}</div>
-        <div class="small fw-semibold mt-3 mb-1">Cómo se paga</div>${organiza(q)}
+        <div class="small fw-semibold mt-3 mb-1">Cómo se paga ${q.tipo === 'por_club' ? '(por club)' : '(por socio)'}</div>${RO.opcionesPago(q.descuentos, q.valor_socio, q.vence)}
         <div class="row g-3 mt-1"><div class="col-xl-8"><div class="small fw-semibold mb-1">Clubes (${q.clubes.length})</div><div class="ro-vlist">${q.clubes.map((x) => filaClub(x, { sub: q.tipo === 'por_club' ? '' : `${x.socios} socios${x.corte ? ' a corte' : ''}`,
-            extra: `${x.descuento ? `<span class="text-success" title="${esc(x.motivo || '')}">−${C.money(x.descuento)} (${esc((x.motivo || '').replace(/ \(.*$/, ''))})</span>` : ''}<span class="badge text-bg-light border">${x.plan ? `${x.plan.cuotas} cuotas` : 'Contado'}</span>` })).join('') || '<div class="small text-body-secondary">Aún no hay clubes en el distrito.</div>'}</div></div>
+            extra: `${x.descuento ? `<span class="text-success" title="${esc(x.motivo || '')}">−${C.money(x.descuento)} (${esc((x.motivo || '').replace(/ \(.*$/, ''))})</span>` : ''}<span class="badge ${RO.opcionDe(x) ? 'text-bg-success' : 'text-bg-light border'}">${({ cuotas: `En ${x.plan?.cuotas || ''} cuotas`, completo: 'Pago completo', sin: 'Sin descuento' })[RO.opcionDe(x)] || 'Sin pagos'}</span>` })).join('') || '<div class="small text-body-secondary">Aún no hay clubes en el distrito.</div>'}</div></div>
           <div class="col-xl-4">${q.pago ? RO.fichaPago(q.pago, { compacta: true }) : `<div class="ro-pago small text-body-secondary"><i class="bi bi-exclamation-circle me-1"></i>Sin datos de pago: ${M ? 'edita la cuota y agrega el QR, la llave o la cuenta.' : 'el distrito aún no los pone.'}</div>`}</div></div></div>`).join('')
       : `<div class="dw-card">${window.App.empty('bi-bank', 'Aún no hay cuotas distritales.')}</div>`}`;
-    if (d.rows.length) kpiCobros(view.querySelector('[data-k]'), d.rows, 'Cuotas');
     view.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => editarCobro('cuota', d.rows.find((q) => String(q.id) === b.dataset.ed))));
     view.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
       if (!(await window.App.confirm({ title: '¿Borrar esta cuota?', text: 'Deja de aparecer en las finanzas de los clubes.', ok: 'Borrar' }))) return;
@@ -283,24 +273,41 @@ DW.ready.then(async (me) => {
     }));
   }
   const editarBono = (b) => editarCobro('bono', b);
+  // Un club del distrito en su propia vista (no modal): arriba se vuelve a la lista o se cambia de club con el selector.
   async function detalle(id) {
-    const { el } = modal('<div class="modal-body p-4 text-body-secondary">Cargando…</div>', { size: 'modal-lg' });
-    let d; try { d = await api(`/api/distrito/clubes/${encodeURIComponent(id)}`); } catch (x) { el.querySelector('.modal-body').textContent = x.message; return; }
+    const clubs = [...t.clubes].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    irH(`club=${id}`); window.scrollTo(0, 0);
+    acciones.innerHTML = '<button class="btn btn-light" data-volver-clubes><i class="bi bi-arrow-left me-1"></i>Clubes</button>';
+    acciones.querySelector('[data-volver-clubes]').onclick = () => { irH(''); pintar(); };
+    const barra = `<div class="d-flex align-items-center gap-2 flex-wrap mb-3"><select class="form-select" style="max-width:420px" data-cambiar-club aria-label="Cambiar de club">${clubs.map((k) => `<option value="${esc(k.id)}" ${k.id === id ? 'selected' : ''}>${esc(k.nombre)}</option>`).join('')}</select>
+      <div class="btn-group"><button class="btn btn-light" data-club-mov="-1" aria-label="Club anterior"><i class="bi bi-chevron-left"></i></button><button class="btn btn-light" data-club-mov="1" aria-label="Club siguiente"><i class="bi bi-chevron-right"></i></button></div>
+      <span class="badge text-bg-light border ms-auto">Solo lectura</span></div>`;
+    view.innerHTML = `${barra}<div class="dw-card text-body-secondary">Cargando…</div>`;
+    const sel = view.querySelector('[data-cambiar-club]');
+    sel.onchange = () => detalle(sel.value);
+    view.querySelectorAll('[data-club-mov]').forEach((b) => (b.onclick = () => { const k = clubs.findIndex((x) => x.id === id), n = clubs[(k + Number(b.dataset.clubMov) + clubs.length) % clubs.length]; if (n) detalle(n.id); }));
+    let d; try { d = await api(`/api/distrito/clubes/${encodeURIComponent(id)}`); } catch (x) { view.querySelector('.dw-card').textContent = x.message; return; }
+    if (!view.querySelector(`[data-cambiar-club] option[value="${CSS.escape(id)}"]:checked`)) return;   // ya cambiaron de club mientras cargaba
+    const k = t.clubes.find((x) => x.id === id) || {};
     const junta = d.socios.filter((s) => s.cargo && !/^soci[oa]$/i.test(s.cargo)), otros = d.socios.filter((s) => !junta.includes(s));
-    const hoy = C.todayCo();
-    el.querySelector('.modal-content').innerHTML = `<div class="modal-header"><h2 class="modal-title h5">${esc(d.club.nombre)}</h2><span class="badge text-bg-light ms-2">Solo lectura</span>${M ? '<button type="button" class="btn btn-sm btn-outline-danger ms-auto me-2" data-quitar><i class="bi bi-box-arrow-right me-1"></i>Quitar del distrito</button>' : ''}<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
-      <div class="modal-body">
-        <img class="ro-dlogo" src="/api/distrito/clubes/${encodeURIComponent(id)}/logo" alt="Logo de ${esc(d.club.nombre)}" style="height:88px">
-        <div class="d-flex gap-3 flex-wrap small mb-2"><span>Caja menor <b>${C.money(d.saldos.menor)}</b></span><span>Caja mayor <b>${C.money(d.saldos.mayor)}</b></span><span><b>${d.socios.length}</b> socios</span></div>
-        <div class="ro-h">Junta</div>${junta.length ? junta.map((s) => `<div class="small py-1 border-bottom"><b>${esc(s.nombre)}</b> · <span style="color:var(--dw-p)">${esc(s.cargo)}</span>${s.activado_at ? ' <i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</div>`).join('') : '<p class="small text-body-secondary">Sin junta registrada.</p>'}
-        <div class="ro-h">Socios</div><div class="small">${otros.map((s) => `${esc(s.nombre)}${s.estado === 'aspirante' ? ' (aspirante)' : ''}${s.activado_at ? ' ✓' : ''}`).join(' · ') || '—'}</div>
-        <div class="ro-h">Proyectos</div>${d.proyectos.length ? d.proyectos.map((p) => `<div class="small py-1 border-bottom"><b>${esc(p.nombre)}</b> · ${esc(p.estado.replace('_', ' '))} · ${C.num(p.beneficiados || 0)} beneficiados${p.financiador ? ` · ${esc(p.financiador)}` : ''}</div>`).join('') : '<p class="small text-body-secondary">Sin proyectos.</p>'}
-        <div class="ro-h">Reuniones y eventos (últimos 60 días y próximos)</div>${d.reuniones.length ? d.reuniones.map((r) => `<div class="small py-1 border-bottom ${r.fecha < hoy ? 'text-body-secondary' : ''}">${C.day(r.fecha)} · <b>${esc(r.titulo)}</b> · ${r.tipo === 'evento' ? 'Evento' : 'Reunión'}${r.estado === 'cancelada' ? ' (cancelada)' : ''}</div>`).join('') : '<p class="small text-body-secondary">Sin reuniones.</p>'}
-        <div class="ro-h">Cuota distrital</div>${d.obligaciones.length ? d.obligaciones.map((o) => `<div class="small py-1 border-bottom d-flex gap-2"><span class="flex-grow-1">${esc(o.nombre)} · ${C.money(o.pagado)} de ${C.money(o.total)}</span>${C.chip(...EST[o.estado])}</div>`).join('') : '<p class="small text-body-secondary">Sin cuotas.</p>'}
-      </div>`;
-    el.querySelector('[data-quitar]')?.addEventListener('click', async () => {
+    const hoy = C.todayCo(), [col, txt] = semaforo(k.avance || 0);
+    view.querySelector('.dw-card').outerHTML = `<div class="dw-card mb-3"><div class="d-flex align-items-center gap-3 flex-wrap">
+        <img class="ro-dlogo m-0" src="/api/distrito/clubes/${encodeURIComponent(id)}/logo" alt="Logo de ${esc(d.club.nombre)}" style="height:88px">
+        <div class="ms-auto text-end"><div class="small fw-semibold" style="color:${col}">${txt} · ${k.avance ?? 0}%</div>${k.falta?.length ? `<div class="small text-body-secondary">Le falta: ${esc(k.falta.join(' · '))}</div>` : ''}</div></div>
+        <div class="ro-pstats mt-3"><span><b>${d.socios.length}</b>socios</span><span><b>${k.activados ?? '—'}</b>activados</span><span><b>${k.asistencia == null ? '—' : `${k.asistencia}%`}</b>asistencia</span></div>
+        <div class="d-flex gap-3 flex-wrap small mt-2"><span>Caja menor <b>${C.money(d.saldos.menor)}</b></span><span>Caja mayor <b>${C.money(d.saldos.mayor)}</b></span>${k.cuotas_socios ? `<span>Cuotas al día <b>${k.cuotas_al_dia}/${k.cuotas_socios}</b></span>` : ''}</div></div>
+      <div class="row g-3"><div class="col-lg-6">
+        <div class="dw-card mb-3"><div class="ro-h mt-0">Junta</div>${junta.length ? junta.map((s) => `<div class="small py-1 border-bottom"><b>${esc(s.nombre)}</b> · <span style="color:var(--dw-p)">${esc(s.cargo)}</span>${s.activado_at ? ' <i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</div>`).join('') : '<p class="small text-body-secondary mb-0">Sin junta registrada.</p>'}</div>
+        <div class="dw-card mb-3"><div class="ro-h mt-0">Socios (${otros.length})</div>${otros.map((s) => `<div class="small py-1 border-bottom">${esc(s.nombre)}${s.estado === 'aspirante' ? ' (aspirante)' : ''}${s.activado_at ? ' <i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</div>`).join('') || '<p class="small text-body-secondary mb-0">—</p>'}</div>
+      </div><div class="col-lg-6">
+        <div class="dw-card mb-3"><div class="ro-h mt-0">Cuota distrital</div>${d.obligaciones.length ? d.obligaciones.map((o) => `<div class="small py-1 border-bottom d-flex gap-2"><span class="flex-grow-1">${esc(o.nombre)} · ${C.money(o.pagado)} de ${C.money(o.total)}</span>${C.chip(...EST[o.estado])}</div>`).join('') : '<p class="small text-body-secondary mb-0">Sin cuotas.</p>'}</div>
+        <div class="dw-card mb-3"><div class="ro-h mt-0">Proyectos</div>${d.proyectos.length ? d.proyectos.map((p) => `<div class="small py-1 border-bottom"><b>${esc(p.nombre)}</b> · ${esc(p.estado.replace('_', ' '))} · ${C.num(p.beneficiados || 0)} beneficiados${p.financiador ? ` · ${esc(p.financiador)}` : ''}</div>`).join('') : '<p class="small text-body-secondary mb-0">Sin proyectos.</p>'}</div>
+        <div class="dw-card mb-3"><div class="ro-h mt-0">Reuniones y eventos</div><div class="small text-body-secondary mb-1">Últimos 60 días y próximos</div>${d.reuniones.length ? d.reuniones.map((r) => `<div class="small py-1 border-bottom ${r.fecha < hoy ? 'text-body-secondary' : ''}">${C.day(r.fecha)} · <b>${esc(r.titulo)}</b> · ${r.tipo === 'evento' ? 'Evento' : 'Reunión'}${r.estado === 'cancelada' ? ' (cancelada)' : ''}</div>`).join('') : '<p class="small text-body-secondary mb-0">Sin reuniones.</p>'}</div>
+      </div></div>
+      ${M ? '<div class="text-end"><button type="button" class="btn btn-sm btn-outline-danger" data-quitar><i class="bi bi-box-arrow-right me-1"></i>Quitar del distrito</button></div>' : ''}`;
+    view.querySelector('[data-quitar]')?.addEventListener('click', async () => {
       if (!(await window.App.confirm({ title: `¿Quitar a ${d.club.nombre} del distrito?`, text: 'Deja de aparecer aquí y no recibe las cuotas ni los bonos del distrito. Sus datos no se borran; el club vuelve a unirse escribiendo el código del distrito en sus Datos del club. Borrar el club del todo se hace desde Diwilo.', ok: 'Quitar' }))) return;
-      try { await api(`/api/distrito/clubes/${encodeURIComponent(id)}/quitar`, { method: 'POST' }); window.bootstrap?.Modal.getInstance(el)?.hide(); toast('Club quitado del distrito'); await cargar(); } catch (x) { toast(x.message, false); }
+      try { await api(`/api/distrito/clubes/${encodeURIComponent(id)}/quitar`, { method: 'POST' }); toast('Club quitado del distrito'); irH(''); await cargar(); } catch (x) { toast(x.message, false); }
     });
   }
 
@@ -599,8 +606,9 @@ DW.ready.then(async (me) => {
     const pg = e.target.closest('[data-prog]'); if (pg) { prog = pg.dataset.prog; pintarClubes(); return; }
     const k = e.target.closest('[data-club]'); if (k) detalle(k.dataset.club);
   });
+  const hClub = /^#club=([\w-]+)$/.exec(location.hash);
   const ini = /^#(formato|envio)=(\w+)$/.exec(location.hash);   // enlace directo a una solicitud o a un formato
-  if (!ini) await cargar();
+  if (!ini) { await cargar(); if (hClub && t.clubes.some((x) => x.id === hClub[1])) await detalle(hClub[1]); }
   else {
     t = await api('/api/distrito/tablero'); anio = t.anio;
     if (ini[1] === 'envio') await verEnvio(Number(ini[2]));
