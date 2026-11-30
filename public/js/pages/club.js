@@ -105,7 +105,7 @@
     // Datos de pago que pone el distrito (QR, llave Bre-B, cuenta): tarjeta con botones de copiar. p = { qr, llave, banco, tipo_cuenta, numero, titular, documento, instrucciones }
     // Cuota distrital en tres líneas, con el valor al final: en cuotas (plan), pago completo con descuento (pronto pago) y sin descuento.
     // base = valor por socio (vista del distrito) o total del club (su app). sel = la opción que va usando el club. pagar(f) = botón opcional.
-    opcionesPago(d, base, vence, { sel = null, pagar = null } = {}) {
+    filasPago(d, base, vence) {
       const C = window.App.Crud, plan = (d?.planes || [])[0], pr = (d?.pronto || [])[0], fijo = !!plan?.fechas, rd = fijo ? Math.round : (n) => Math.round(n / 100) * 100;
       const filas = [];
       if (plan) {
@@ -115,6 +115,10 @@
       }
       if (pr) filas.push({ k: 'completo', ic: 'bi-lightning-charge', t: 'Pago completo', s: `Todo antes del ${C.day(pr.hasta)}${pr.primera ? ' (o al día en la 1ª cuota)' : ''} · ${pr.pct}% de descuento`, v: rd(base * (1 - pr.pct / 100)) });
       filas.push({ k: 'sin', ic: 'bi-receipt', t: 'Sin descuento', s: `Valor completo · vence ${C.day(vence)}`, v: base });
+      return filas;
+    },
+    opcionesPago(d, base, vence, { sel = null, pagar = null } = {}) {
+      const C = window.App.Crud, filas = this.filasPago(d, base, vence);
       return `<div class="ro-ops">${filas.map((f) => `<div class="ro-op ${sel === f.k ? 'on' : ''}"><i class="bi ${f.ic}"></i><div class="ro-op__t"><b>${esc(f.t)}${sel === f.k ? ' <span class="badge text-bg-success">Elegida</span>' : ''}</b><small>${esc(f.s)}</small></div><b class="ro-op__v">${C.money(f.v)}</b>${pagar ? pagar(f) : ''}</div>`).join('')}</div>`;
     },
     // Cuál de las tres opciones va usando un club, según su cobro (motivo del mejor valor que ya le aplica). Sin pagos: ninguna.

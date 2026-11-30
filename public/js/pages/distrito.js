@@ -105,6 +105,25 @@ DW.ready.then(async (me) => {
       <div class="ro-vclub__m"><div class="d-flex align-items-baseline gap-2 flex-wrap"><b class="text-truncate">${esc(x.club)}</b><span class="small text-body-secondary">${sub}</span><span class="ms-auto small fw-semibold" style="color:${col}">${(EST[est] || ['', ''])[1] || (est === 'pagada' ? 'Pagada' : 'Pendiente')}</span></div>
         <div class="ro-vbar"><span style="width:${p}%"></span></div>
         <div class="d-flex gap-2 flex-wrap small"><span><b>${C.money(x.pagado)}</b> de ${C.money(x.total)}</span>${extra}<span class="ms-auto text-body-secondary">${x.saldo ? `falta ${C.money(x.saldo)}` : '✓ al día'}</span></div></div>${boton}</div>`; };
+  // Cada club con sus tres formas de pago (sus valores) y la línea de la que va usando, en su color:
+  // en cuotas = azul (segmentos por cuota), completo con descuento = verde, total sin descuento = naranja; sin pagos = gris
+  const OPC = { cuotas: ['#17458f', 'En cuotas'], completo: ['#198754', 'Completo con descuento'], sin: ['#d97706', 'Total sin descuento'] };
+  const filaCuota = (q, x) => {
+    const ops = RO.filasPago(q.descuentos, x.base, q.vence), sel = RO.opcionDe(x), [col, lab] = OPC[sel] || ['#94a3b8', 'Sin pagos'], op = ops.find((o) => o.k === sel), hoy = C.todayCo();
+    let barra, txt;
+    if (sel === 'cuotas' && x.cuotas_plan?.length) {
+      const n = x.cuotas_plan.length, hechas = x.cuotas_plan.filter((c) => c.pagada).length, sig = x.cuotas_plan.find((c) => !c.pagada);
+      barra = `<div class="ro-segs">${x.cuotas_plan.map((c) => `<span class="${c.pagada ? 'on' : c.fecha < hoy ? 'bad' : ''}" title="Cuota ${c.n} · ${C.day(c.fecha)} · ${C.money(c.monto)}${c.pagada ? ' · pagada' : ''}"><small>${c.n}ª · ${C.money(c.monto)}</small></span>`).join('')}</div>`;
+      txt = `Pagó ${hechas} de ${n} cuotas${sig ? ` · próxima ${C.day(sig.fecha)}` : ''}`;
+    } else {
+      const tot = op?.v || x.total || 1, pct = Math.min(100, Math.round((x.pagado / tot) * 100));
+      barra = `<div class="ro-vbar mt-1"><span style="width:${pct}%;background:${col}"></span></div>`;
+      txt = sel === 'completo' ? `${C.money(x.pagado)} de ${C.money(op.v)} con el descuento` : sel === 'sin' ? `${C.money(x.pagado)} de ${C.money(x.base)}, sin descuento` : 'Aún no registra pagos';
+    }
+    return `<div class="ro-cclub" style="--c:${col}"><div class="d-flex align-items-baseline gap-2 flex-wrap"><b>${esc(x.club)}</b><span class="small text-body-secondary">${q.tipo === 'por_club' ? '' : `${x.socios} socios${x.corte ? ' a corte' : ''}`}</span><span class="ms-auto small fw-semibold" style="color:${COL[x.estado] || '#94a3b8'}">${(EST[x.estado] || ['', ''])[1]}</span></div>
+      <div class="ro-cops">${ops.map((o) => `<span class="${o.k === sel ? 'on' : ''}" style="--oc:${OPC[o.k][0]}"><small>${esc(o.t)}</small><b>${C.money(o.v)}</b></span>`).join('')}</div>
+      <div class="d-flex align-items-center gap-2 flex-wrap mt-2 small"><span class="ro-cdot" style="background:${col}"></span><b style="color:${col}">${lab}</b><span class="text-body-secondary">${txt}</span><span class="ms-auto">${x.saldo ? `falta ${C.money(x.saldo)}` : '✓ al día'}</span></div>${barra}</div>`;
+  };
   const kpiCobros = (el, rows, tit) => { const tot = rows.reduce((t, q) => t + q.total, 0), pag = rows.reduce((t, q) => t + q.pagado, 0), cl = rows.flatMap((q) => q.clubes);
     C.kpis(el, [[`${tit}: a recaudar`, C.money(tot), `${rows.length} ${rows.length === 1 ? 'cobro' : 'cobros'}`, 'bi-cash-stack'], ['Recaudado', C.money(pag), tot ? `${Math.round((pag / tot) * 100)}% del total` : '—', 'bi-check2-circle'],
       ['Por recaudar', C.money(Math.max(0, tot - pag)), `${cl.filter((x) => x.estado === 'vencida').length} cobros vencidos en clubes`, 'bi-hourglass-split'], ['Clubes', C.num(t.clubes.length), `Distrito ${esc(t.codigo)}`, 'bi-diagram-3']]); };
@@ -115,15 +134,15 @@ DW.ready.then(async (me) => {
     view.innerHTML = `<p class="small text-body-secondary"><b>Por socio</b> (valor × socios activos que pagan cuota) o <b>por club</b> (valor fijo, p. ej. representación). Puedes dar <b>descuento por pronto pago</b> (si el club paga todo antes de una fecha; pasada la fecha se cobra completo) y <b>planes de pago en cuotas</b>. A cada club le llega en <b>Finanzas → Caja menor → Obligaciones</b>, con tus datos de pago, y la paga desde ahí.</p>
       ${d.rows.length ? d.rows.map((q) => `<div class="dw-card mb-3 ro-cobro">
         <div class="d-flex align-items-start gap-3 flex-wrap"><span class="ro-cobro__i"><i class="bi bi-bank"></i></span>
-          <div class="flex-grow-1 min-w-0"><div class="d-flex align-items-center gap-2 flex-wrap"><b class="fs-6">${esc(q.nombre)}</b>${q.tipo === 'por_club' ? '<span class="badge text-bg-light border">Por club</span>' : '<span class="badge text-bg-light border">Por socio</span>'}</div>
-            <div class="small text-body-secondary">${C.money(q.valor_socio)} ${q.tipo === 'por_club' ? 'por club' : 'por socio'} · vence ${C.day(q.vence)} · año ${q.anio}-${q.anio + 1}${q.notas ? ` · ${esc(q.notas)}` : ''}</div>
+          <div class="flex-grow-1 min-w-0"><div class="d-flex align-items-center gap-2 flex-wrap"><b class="fs-6">${esc(q.nombre)}</b><span class="badge text-bg-light border">Por club</span></div>
+            <div class="small text-body-secondary">${q.tipo === 'por_club' ? `${C.money(q.valor_socio)} cada club` : `Cada club paga su total (${C.money(q.valor_socio)} × sus socios a corte)`} · vence ${C.day(q.vence)} · año ${q.anio}-${q.anio + 1}${q.notas ? ` · ${esc(q.notas)}` : ''}</div>
             ${chipsDesc(q.descuentos) ? `<div class="d-flex flex-wrap gap-1 mt-2">${chipsDesc(q.descuentos)}</div>` : ''}</div>
           <div class="text-end"><div class="ro-cobro__v">${C.money(q.pagado)}</div><div class="small text-body-secondary">de ${C.money(q.total)}${q.base > q.total ? ` <s>${C.money(q.base)}</s>` : ''}</div><div class="small"><b>${q.pagaron}</b>/${q.clubes.length} clubes pagaron</div></div>
           ${M ? `<div class="d-flex gap-1"><button class="btn btn-sm btn-light" data-ed="${q.id}" aria-label="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light" data-del="${q.id}" aria-label="Borrar"><i class="bi bi-trash"></i></button></div>` : ''}</div>
         <div class="mt-2">${C.meter(q.pagado, q.total)}</div>
-        <div class="small fw-semibold mt-3 mb-1">Cómo se paga ${q.tipo === 'por_club' ? '(por club)' : '(por socio)'}</div>${RO.opcionesPago(q.descuentos, q.valor_socio, q.vence)}
-        <div class="row g-3 mt-1"><div class="col-xl-8"><div class="small fw-semibold mb-1">Clubes (${q.clubes.length})</div><div class="ro-vlist">${q.clubes.map((x) => filaClub(x, { sub: q.tipo === 'por_club' ? '' : `${x.socios} socios${x.corte ? ' a corte' : ''}`,
-            extra: `${x.descuento ? `<span class="text-success" title="${esc(x.motivo || '')}">−${C.money(x.descuento)} (${esc((x.motivo || '').replace(/ \(.*$/, ''))})</span>` : ''}<span class="badge ${RO.opcionDe(x) ? 'text-bg-success' : 'text-bg-light border'}">${({ cuotas: `En ${x.plan?.cuotas || ''} cuotas`, completo: 'Pago completo', sin: 'Sin descuento' })[RO.opcionDe(x)] || 'Sin pagos'}</span>` })).join('') || '<div class="small text-body-secondary">Aún no hay clubes en el distrito.</div>'}</div></div>
+        <div class="row g-3 mt-2"><div class="col-xl-8"><div class="d-flex align-items-center gap-2 flex-wrap mb-2"><b class="small">Cómo va pagando cada club (${q.clubes.length})</b>
+          <span class="ms-auto d-flex flex-wrap gap-2 small">${Object.values(OPC).map(([c, l]) => `<span><span class="ro-cdot" style="background:${c}"></span>${l}</span>`).join('')}</span></div>
+          <div class="ro-vlist">${q.clubes.map((x) => filaCuota(q, x)).join('') || '<div class="small text-body-secondary">Aún no hay clubes en el distrito.</div>'}</div></div>
           <div class="col-xl-4">${q.pago ? RO.fichaPago(q.pago, { compacta: true }) : `<div class="ro-pago small text-body-secondary"><i class="bi bi-exclamation-circle me-1"></i>Sin datos de pago: ${M ? 'edita la cuota y agrega el QR, la llave o la cuenta.' : 'el distrito aún no los pone.'}</div>`}</div></div></div>`).join('')
       : `<div class="dw-card">${window.App.empty('bi-bank', 'Aún no hay cuotas distritales.')}</div>`}`;
     view.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => editarCobro('cuota', d.rows.find((q) => String(q.id) === b.dataset.ed))));
@@ -897,7 +916,12 @@ DW.ready.then(async (me) => {
   }
   async function cargar() { t = await api(`/api/distrito/tablero${anio ? `?anio=${anio}` : ''}`); anio = t.anio; pintar(); }
 
-  document.head.insertAdjacentHTML('beforeend', `<style>.ro-feria-h{display:flex;align-items:center;gap:16px;padding:22px 26px;border-radius:20px;margin-bottom:16px;color:#fff;background:linear-gradient(135deg,#9B0F5C,#5b1170 60%,#3E0B63)}.ro-feria-h h2{font-weight:800}.ro-feria-h>i{margin-left:auto;font-size:3rem;opacity:.35}
+  document.head.insertAdjacentHTML('beforeend', `<style>.ro-cclub{padding:10px 12px;border:1px solid var(--bs-border-color);border-left:5px solid var(--c);border-radius:12px;background:var(--bs-body-bg)}
+    .ro-cops{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}.ro-cops span{display:flex;flex-direction:column;padding:5px 8px;border-radius:10px;border:1px solid var(--bs-border-color);font-size:.78rem;opacity:.7}.ro-cops span.on{opacity:1;border:2px solid var(--oc);background:color-mix(in srgb,var(--oc) 10%,transparent)}.ro-cops b{font-variant-numeric:tabular-nums;font-size:.9rem}
+    .ro-cdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:middle;flex:none}
+    .ro-segs{display:flex;gap:4px;margin-top:6px}.ro-segs span{flex:1;border-radius:6px;background:rgba(var(--dw-p-rgb),.08);padding:3px 6px;text-align:center;font-size:.7rem;border:1px solid var(--bs-border-color)}.ro-segs span.on{background:#17458f;color:#fff;border-color:#17458f}.ro-segs span.bad{background:rgba(220,53,69,.12);border-color:#dc3545;color:#b02a37}
+    @media (max-width:480px){.ro-cops{grid-template-columns:1fr}}
+    .ro-feria-h{display:flex;align-items:center;gap:16px;padding:22px 26px;border-radius:20px;margin-bottom:16px;color:#fff;background:linear-gradient(135deg,#9B0F5C,#5b1170 60%,#3E0B63)}.ro-feria-h h2{font-weight:800}.ro-feria-h>i{margin-left:auto;font-size:3rem;opacity:.35}
     .ro-feria{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}.ro-fcard{display:flex;flex-direction:column;border-radius:18px;overflow:hidden;border:1px solid var(--bs-border-color);background:var(--bs-body-bg);box-shadow:0 6px 20px rgba(0,0,0,.06)}
     .ro-fcard__img{position:relative;height:190px;background:linear-gradient(135deg,rgba(var(--dw-p-rgb),.85),#3E0B63) center/cover no-repeat;display:grid;place-items:center;color:rgba(255,255,255,.5);font-size:3.2rem}
     .ro-fcard__logo{position:absolute;left:12px;bottom:10px;height:40px;max-width:60%;object-fit:contain;background:rgba(255,255,255,.92);padding:4px 8px;border-radius:10px}
