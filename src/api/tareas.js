@@ -3,6 +3,8 @@
 //   GET  /api/tareas/resumen
 import { json, HttpError } from '../lib/http.js';
 import { crud, all, one, today } from '../lib/crud.js';
+import { avisar } from '../lib/correo.js';
+const avisoTarea = (c, t) => avisar(c, 'tarea_asignada', [t.socio_id], { tarea: t.titulo, fecha: t.fecha_limite ? new Date(`${t.fecha_limite}T12:00:00Z`).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', timeZone: 'UTC' }) : 'sin fecha', enlace: `${c.url.origin}/staff/tareas.html` });
 
 const MOD = 'tareas';
 export const ESTADOS = ['pendiente', 'en_curso', 'hecha', 'cancelada'];
@@ -19,6 +21,9 @@ export const ENTITIES = {
     fields: { titulo: 'text!', descripcion: 'long', estado: ESTADOS, prioridad: ['normal', 'alta', 'baja'], fecha_limite: 'date', socio_id: 'int', proyecto_id: 'int', reunion_id: 'int', checklist: 'doc', orden: 'int' },
     refs: { socio_id: 'ro_socios', proyecto_id: 'ro_proyectos', reunion_id: 'ro_reuniones' },
     beforeCreate(c, row) { checklist(row); row.creada_por = c.session.user_id; if (row.estado === 'hecha') row.completada_at = Date.now(); },
+    // Correo a quien le asignan la tarea (al crearla o al cambiar de responsable)
+    afterCreate(c, id, row) { if (row.socio_id && row.estado !== 'hecha') avisoTarea(c, row); },
+    afterUpdate(c, id, row, before) { if (row.socio_id && row.socio_id !== before.socio_id && (row.estado || before.estado) !== 'hecha') avisoTarea(c, { ...before, ...row }); },
     beforeUpdate(c, row, before) {
       checklist(row);
       if ('estado' in row && row.estado !== before.estado) row.completada_at = row.estado === 'hecha' ? Date.now() : null;

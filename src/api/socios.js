@@ -24,7 +24,7 @@ const manager = (c) => ['owner', 'admin'].includes(c.role);
 const fotoDe = (s) => (s.foto_key || s.foto_url ? `/api/socios/foto/${s.id}` : null);
 export const publico = (c, s) => {
   const out = { ...s, foto: fotoDe(s), orden_cargo: cargoOrden(s.cargo), junta: cargoOrden(s.cargo) < 99, activado: !!s.activado_at, en_myrotary: !!(s.myrotary_at || s.myrotary_id), tiene_firma: !!s.firma_key };
-  delete out.foto_key; delete out.firma_key; delete out.origen_id; delete out.invita_hash;
+  delete out.foto_key; delete out.firma_key; delete out.origen_id; delete out.invita_hash; delete out.correo_token;
   if (!manager(c) && s.user_id !== c.session?.user_id) for (const k of PRIVADOS) delete out[k];
   return out;
 };

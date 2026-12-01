@@ -11,6 +11,7 @@ import { readJson } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
 import { guardarArchivo, servirArchivo, borrarArchivo } from '../lib/archivos.js';
 import { CATEGORIAS } from '../lib/rotaract.js';
+import { avisar } from '../lib/correo.js';
 
 const MOD = 'impacto';
 export const ESTADOS = ['propuesta', 'planeacion', 'en_curso', 'finalizado', 'cancelado'];
@@ -63,6 +64,7 @@ export const ENTITIES = {
       comunidad_id: 'int', comunidad: 'text', comunidad_lugar: 'text', comunidad_contacto: 'text', comunidad_descripcion: 'long' },
     refs: { socio_lider_id: 'ro_socios', comunidad_id: 'ro_comunidades' },
     beforeCreate: (c, row) => financiacion(row), beforeUpdate: (c, row, before) => financiacion(row, before),
+    afterCreate(c, id, row) { if (!['cancelado', 'finalizado'].includes(row.estado)) avisar(c, 'proyecto_nuevo', 'todos', { proyecto: row.nombre, enlace: `${c.url.origin}/staff/impacto.html` }); },
     async beforeDelete(c, before) {
       const n = await one(c.env, 'SELECT (SELECT COUNT(*) FROM ro_movimientos WHERE business_id = ?1 AND proyecto_id = ?2) + (SELECT COUNT(*) FROM ro_tareas WHERE business_id = ?1 AND proyecto_id = ?2) + (SELECT COUNT(*) FROM ro_beneficiarios WHERE business_id = ?1 AND proyecto_id = ?2) n', c.businessId, before.id);
       if (n.n) throw new HttpError(409, 'El proyecto tiene movimientos, tareas o beneficiarios: márcalo como cancelado');

@@ -44,12 +44,12 @@ DW.ready.then(async (me) => {
       { label: 'Módulos', html: (u) => (u.role === 'staff' ? `<span class="small">${u.modulos.map((id) => esc(data.catalogo.find((m) => m.id === id)?.nombre || id)).join(', ') || '—'}</span>` : '<span class="small text-body-secondary">Todos</span>') },
       { label: '', cls: 'text-end text-nowrap', html: (u) => (M && u.role !== 'owner' ? `${DUENO ? `<button class="btn btn-sm btn-light" data-pres="${esc(u.id)}" title="Pasarle la presidencia"><i class="bi bi-person-up"></i></button> ` : ''}${u.role === 'staff' ? `<button class="btn btn-sm btn-light" data-mods="${esc(u.id)}" title="Módulos"><i class="bi bi-grid"></i></button> ` : ''}<button class="btn btn-sm btn-light" data-link="${esc(u.id)}" data-email="${esc(u.email)}" data-reset="${u.status === 'active' ? 1 : ''}" title="${u.status === 'active' ? 'Restablecer contraseña' : 'Reenviar invitación'}"><i class="bi ${u.status === 'active' ? 'bi-key' : 'bi-link-45deg'}"></i> <span class="d-none d-md-inline">${u.status === 'active' ? 'Restablecer' : 'Invitación'}</span></button> <button class="btn btn-sm btn-light text-danger" data-del="${esc(u.id)}" title="Quitar"><i class="bi bi-person-x"></i></button>` : '') },
     ], data.users)}</div>
-      ${M && data.pendientes?.length ? `<div class="ro-h mt-4"><i class="bi bi-whatsapp text-success me-1"></i>Enlaces enviados (${data.pendientes.length})</div>
-        <p class="small text-body-secondary">Socios a los que ya se les mandó su enlace de ingreso y aún no entran. Puedes reenviarlo (el anterior deja de servir). Se envían desde <a href="/staff/socios.html">Socios</a> con el botón verde de WhatsApp.</p>
+      ${M && data.pendientes?.length ? `<div class="ro-h mt-4"><i class="bi bi-send me-1"></i>Enlaces enviados (${data.pendientes.length})</div>
+        <p class="small text-body-secondary">Socios a los que ya se les mandó su enlace de ingreso y aún no entran. Puedes reenviarlo (el anterior deja de servir). Se envían desde <a href="/staff/socios.html">Socios</a> por WhatsApp o por correo.</p>
         <div class="dw-card p-0 p-md-2">${window.App.table([
         { label: 'Socio', main: true, html: (p) => `${esc(p.nombre)}<div class="small text-body-secondary fw-normal">${esc(p.telefono || 'sin celular')}</div>` },
         { label: 'Enviado', html: (p) => `<span class="small">${new Date(p.invita_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}</span>` },
-        { label: '', cls: 'text-end', html: (p) => `<button class="btn btn-sm btn-success" data-rewa="${p.id}"><i class="bi bi-whatsapp"></i> <span class="d-none d-md-inline">Reenviar</span></button>` },
+        { label: '', cls: 'text-end', html: (p) => `<button class="btn btn-sm btn-success" data-rewa="${p.id}"><i class="bi bi-send"></i> <span class="d-none d-md-inline">Reenviar</span></button>` },
       ], data.pendientes)}</div>` : ''}
       ${DUENO ? `<p class="small text-body-secondary mt-3"><i class="bi bi-arrow-left-right me-1"></i>¿Cambia la presidencia? Con <i class="bi bi-person-up"></i> le pasas la presidencia (propietario) a otra persona del equipo; tú quedas como Junta.</p>` : ''}`;
   }
@@ -69,7 +69,7 @@ DW.ready.then(async (me) => {
       return;
     }
     const rw = e.target.closest('[data-rewa]');
-    if (rw) return window.RO.invitarWA({ id: rw.dataset.rewa }, club, cargar);
+    if (rw) return window.RO.invitar(data.pendientes.find((x) => String(x.id) === rw.dataset.rewa) || { id: rw.dataset.rewa }, club, cargar);
     const pr = e.target.closest('[data-pres]');
     if (pr) {
       const u = data.users.find((x) => x.id === pr.dataset.pres);

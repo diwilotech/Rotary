@@ -13,6 +13,7 @@ import { crud, all, one, today, cast, MONTH } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
 import { guardarArchivo, servirArchivo, borrarArchivo } from '../lib/archivos.js';
 import { cartera, anioRotario, anioRotarioDe, configCuota } from '../lib/rotaract.js';
+import { avisar } from '../lib/correo.js';
 
 const MOD = 'cuotas';
 export const METODOS = ['transferencia', 'nequi', 'daviplata', 'efectivo', 'bre-b', 'otro'];
@@ -58,7 +59,7 @@ export async function nuevoPago(c, b, { socioId, verificado }) {
   const res = await c.env.DB.prepare(`INSERT INTO ro_pagos (business_id, socio_id, monto, fecha, metodo, estado, observaciones, subido_por, verificado_por, verificado_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(c.businessId, socio.id, monto, fecha, metodo, verificado ? 'verificado' : 'pendiente', obs, c.session.user_id, verificado ? c.session.user_id : null, verificado ? t : null, t, t).run();
   const p = await pagoOr404(c, res.meta.last_row_id);
-  if (verificado) await aCaja(c, p, socio);
+  if (verificado) { await aCaja(c, p, socio); avisar(c, 'pago_recibido', [socio.id], { valor: `$${monto.toLocaleString('es-CO')}`, fecha: new Date(`${fecha}T12:00:00Z`).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), enlace: `${c.url.origin}/` }); }
   await audit(c, `${verificado ? 'Registró' : 'Reportó'} un pago de cuota de ${socio.nombre} por $${monto.toLocaleString('es-CO')}`, { modulo: MOD });
   return p;
 }
@@ -150,6 +151,7 @@ export function routes(r) {
     await c.env.DB.prepare("UPDATE ro_pagos SET estado = 'verificado', verificado_por = ?, verificado_at = ?, motivo_rechazo = NULL, updated_at = ? WHERE id = ? AND business_id = ?").bind(c.session.user_id, Date.now(), Date.now(), p.id, c.businessId).run();
     const s = await socioOf(c, p.socio_id);
     await aCaja(c, p, s);
+    if (s) avisar(c, 'pago_recibido', [s.id], { valor: `$${p.monto.toLocaleString('es-CO')}`, fecha: new Date(`${p.fecha}T12:00:00Z`).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), enlace: `${c.url.origin}/` });
     await audit(c, `Verificó el pago de cuota de ${s?.nombre || ''} por $${p.monto.toLocaleString('es-CO')}`, { modulo: MOD });
     return json({ ok: true });
   });

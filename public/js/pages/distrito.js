@@ -19,7 +19,7 @@ DW.ready.then(async (me) => {
     'impacto-distrito': { url: '/staff/impacto-distrito.html', titulo: 'Impacto', tabs: [['impacto', 'De los clubes', 'bi-people'], ['dproyectos', 'Del distrito', 'bi-star-fill'], ['feria', 'Feria de proyectos', 'bi-easel2'], ['formatos', 'Formatos', 'bi-file-earmark-text']] },
     'cobros-distrito': { url: '/staff/cobros-distrito.html', titulo: 'Cobros a los clubes', tabs: [['cuotas', 'Cuotas', 'bi-bank'], ['bonos', 'Bonos', 'bi-ticket-perforated'], ['myrotary', 'My Rotary', 'bi-globe2']] },
     'equipo-distrito': { url: '/staff/equipo-distrito.html', titulo: 'Equipo distrital', tabs: [['equipo', 'Equipo', 'bi-people']] },
-    'clubes-distrito': { url: '/staff/clubes-distrito.html', titulo: 'Para los clubes', tabs: [['cargos', 'Cargos de la junta', 'bi-person-badge'], ['orden', 'Orden del día', 'bi-list-ol']] },
+    'clubes-distrito': { url: '/staff/clubes-distrito.html', titulo: 'Para los clubes', tabs: [['cargos', 'Cargos de la junta', 'bi-person-badge'], ['orden', 'Orden del día', 'bi-list-ol'], ['correos', 'Correos', 'bi-envelope-paper']] },
     'juegos-distrito': { url: '/staff/juegos-distrito.html', titulo: 'Juegos del distrito', tabs: [['juegos', 'Retos y ranking', 'bi-controller']] },
   };
   const PAG = document.querySelector('main')?.dataset.modulo || 'distrito', P = PAGINAS[PAG] || PAGINAS.distrito, SOLO_IMPACTO = PAG === 'impacto-distrito';
@@ -668,6 +668,40 @@ DW.ready.then(async (me) => {
   const imgF = (k) => `/api/formatos/imagen?k=${encodeURIComponent(k)}`;
   const fotosDe = (x) => x.secciones.filter((q) => q.tipo === 'imagenes').flatMap((q) => lst(x.respuestas[q.id]));
   let feria = [], feriaF = '';
+  // Correos: plantillas del distrito para los avisos que reciben los socios de sus clubes
+  async function pintarCorreos() {
+    const d = await api('/api/distrito/correos');
+    const porCat = Object.entries(d.categorias).map(([k, c]) => [k, c, d.plantillas.filter((p) => p.categoria === k)]).filter(([, , l]) => l.length);
+    view.innerHTML = `${ayudaEl('correos')}<div class="dw-card mb-3 d-flex align-items-center gap-3 flex-wrap"><i class="bi bi-envelope-at fs-3" style="color:#17458F"></i><div class="flex-grow-1"><b>Remitente:</b> Nombre del club &lt;${esc(d.remitente)}&gt;<div class="small text-body-secondary">Solo a socios, honorarios, aspirantes y voluntarios activos con correo. Si responden, le llega a la presidencia del club. Cada correo trae el enlace para que el socio elija sus avisos o se dé de baja.</div></div></div>
+      ${porCat.map(([k, c, l]) => `<div class="ro-h"><i class="bi bi-bell me-1"></i>${esc(c.nombre)} <span class="fw-normal" style="text-transform:none;letter-spacing:0">· ${esc(c.desc)}</span></div>
+        <div class="d-grid gap-2 mb-3">${l.map((p) => `<div class="dw-card p-3 d-flex gap-3 align-items-start flex-wrap ${p.activa ? '' : 'opacity-50'}"><div class="flex-grow-1" style="min-width:220px"><b>${esc(p.nombre)}</b>${p.editada ? ' <span class="badge text-bg-info">Editada</span>' : ''}${p.activa ? '' : ' <span class="badge text-bg-secondary">Apagada</span>'}
+          <div class="small mt-1"><span class="text-body-secondary">Asunto:</span> ${esc(p.asunto)}</div><div class="small text-body-secondary text-truncate" style="max-width:520px">${esc(p.cuerpo.replace(/\s+/g, ' '))}</div></div>
+          <div class="d-flex gap-1"><button class="btn btn-sm btn-light" data-cver="${p.clave}"><i class="bi bi-eye"></i> Ver</button><button class="btn btn-sm btn-light" data-ced="${p.clave}"><i class="bi bi-pencil"></i> Editar</button></div></div>`).join('')}</div>`).join('')}`;
+    const vista = async (p, cambios = {}) => {
+      const v = await api('/api/distrito/correos/vista', { method: 'POST', body: { clave: p.clave, ...cambios } });
+      const { el } = modal(`<div class="modal-header"><div><h2 class="modal-title h6 mb-0">${esc(v.asunto)}</h2><div class="small text-body-secondary">De: ${esc(v.remitente)}</div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div><div class="modal-body p-0"><iframe title="Vista del correo" style="width:100%;height:560px;border:0" sandbox></iframe></div>`, { size: 'lg' });
+      el.querySelector('iframe').srcdoc = v.html;
+    };
+    const editarC = (p) => {
+      const base = d.base[p.clave];
+      const { el, m } = modal(`<form><div class="modal-header"><h2 class="modal-title h5">${esc(p.nombre)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+        <div class="modal-body d-grid gap-2"><div class="small text-body-secondary">Puedes usar: ${base.vars.map((x) => `<code>{{${x}}}</code>`).join(' ')}. El botón lleva a la página que corresponde en la app.</div>
+          <label class="small fw-semibold">Asunto<input class="form-control" name="asunto" maxlength="200" value="${esc(p.asunto)}"></label>
+          <label class="small fw-semibold">Texto<textarea class="form-control" name="cuerpo" rows="9" maxlength="4000">${esc(p.cuerpo)}</textarea></label>
+          <label class="small fw-semibold">Texto del botón<input class="form-control" name="boton" maxlength="40" value="${esc(p.boton || '')}"></label>
+          <label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="activa" ${p.activa ? 'checked' : ''}> <span class="form-check-label">Se envía (si la apagas, ningún club manda este correo)</span></label></div>
+        <div class="modal-footer">${p.editada ? '<button type="button" class="btn btn-outline-secondary me-auto" data-base>Volver a la predeterminada</button>' : ''}<button type="button" class="btn btn-light" data-prev><i class="bi bi-eye me-1"></i>Vista previa</button><button class="btn btn-primary">Guardar</button></div></form>`, { size: 'lg' });
+      const f = el.querySelector('form'), val = () => ({ asunto: f.asunto.value, cuerpo: f.cuerpo.value, boton: f.boton.value, activa: f.activa.checked });
+      el.querySelector('[data-prev]').onclick = () => vista(p, val()).catch((x) => toast(x.message, false));
+      el.querySelector('[data-base]')?.addEventListener('click', async () => { try { await api(`/api/distrito/correos/${p.clave}`, { method: 'DELETE' }); m.hide(); toast('Volvió a la predeterminada'); pintarCorreos(); } catch (x) { toast(x.message, false); } });
+      f.onsubmit = async (e) => { e.preventDefault(); try { await api(`/api/distrito/correos/${p.clave}`, { method: 'PUT', body: val() }); m.hide(); toast('Plantilla guardada'); pintarCorreos(); } catch (x) { toast(x.message, false); } };
+    };
+    view.onclick = (e) => {
+      const v = e.target.closest('[data-cver]'); if (v) return vista(d.plantillas.find((x) => x.clave === v.dataset.cver)).catch((x) => toast(x.message, false));
+      const ed = e.target.closest('[data-ced]'); if (ed) return editarC(d.plantillas.find((x) => x.clave === ed.dataset.ced));
+    };
+  }
+
   async function pintarFeria() {
     view.innerHTML = '<div class="dw-card text-body-secondary">Cargando…</div>';
     feria = (await api('/api/distrito/feria')).rows;
@@ -883,6 +917,7 @@ DW.ready.then(async (me) => {
     bonos: 'Bonos, boletas o rifas del distrito repartidos entre los clubes: cuántos le tocan a cada club, cuántos vendió y cuánto pagó.',
     myrotary: 'Las cuotas de Rotary International se pagan en my.rotary.org. Aquí pides el pago del año rotario y cada club sube su comprobante para que lo revises.',
     equipo: 'El equipo distrital del año rotario. Cada persona es socia de un club del distrito; búscala por club, nombre, cédula o ID de My Rotary. Desde aquí se expiden sus certificados.',
+    correos: 'Los correos que reciben los socios de todos los clubes del distrito. Salen de clubes@rotary.diwilo.com con el nombre de cada club, y solo con estas plantillas: los clubes no escriben texto libre. Cada socio decide qué avisos recibe. Cambia el texto, apaga una plantilla o vuelve a la predeterminada.',
     feria: 'La Feria de proyectos: aquí llegan los proyectos de los clubes que el distrito aprobó. Ábrelos en grande y preséntalos como diapositivas (pasan con las flechas) o como el documento completo.',
     dproyectos: 'Proyectos que organiza el distrito y a los que se unen los clubes. Cada club que se une lo recibe en su Impacto para manejar tareas, finanzas y beneficiarios.',
     impacto: 'Proyectos de los clubes: lo que cada club presenta al distrito con sus formatos. Revisa, aprueba o devuelve con comentarios.',
@@ -911,6 +946,7 @@ DW.ready.then(async (me) => {
     if (tab === 'proyeccion') return pintarProyeccion();
     if (tab === 'dproyectos') return pintarDP();
     if (tab === 'feria') return pintarFeria();
+    if (tab === 'correos') return pintarCorreos();
     if (tab === 'myrotary') return pintarMyRotary();
     return tab === 'anio' ? pintarAnio() : pintarClubes();
   }

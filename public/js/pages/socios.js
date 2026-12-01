@@ -12,9 +12,20 @@ DW.ready.then(async (me) => {
   let vista = (() => { try { return localStorage.getItem('ro_socios_vista') || 'tarjetas'; } catch (_) { return 'tarjetas'; } })();
   RO_.nav(tab, (k) => { tab = k; pintar(); });
 
-  if (M && !RO_APP) acciones.innerHTML = '<button class="btn btn-light" data-registro><i class="bi bi-link-45deg me-1"></i>Enlace de registro</button><button class="btn btn-primary" data-nuevo><i class="bi bi-person-plus me-1"></i>Nuevo socio</button>';
+  if (M && !RO_APP) acciones.innerHTML = '<button class="btn btn-light" data-correos title="Correos enviados"><i class="bi bi-envelope-check"></i><span class="d-none d-lg-inline ms-1">Correos</span></button><button class="btn btn-light" data-registro><i class="bi bi-link-45deg me-1"></i>Enlace de registro</button><button class="btn btn-primary" data-nuevo><i class="bi bi-person-plus me-1"></i>Nuevo socio</button>';
   acciones.querySelector('[data-nuevo]')?.addEventListener('click', () => editar(null));
   acciones.querySelector('[data-registro]')?.addEventListener('click', () => enlaceRegistro());
+  acciones.querySelector('[data-correos]')?.addEventListener('click', () => historialCorreos());
+  // Correos que el club ha enviado (desde clubes@rotary.diwilo.com) y cupo del día
+  async function historialCorreos() {
+    let d; try { d = await api('/api/correos/historial'); } catch (x) { toast(x.message, false); return; }
+    const EST = { enviado: ['Enviado', '#198754'], fallo: ['Falló', '#dc3545'], sin_servicio: ['Sin servicio', '#6c757d'], omitido: ['Omitido', '#d97706'] };
+    window.App.modal(`<div class="modal-header"><h2 class="modal-title h5"><i class="bi bi-envelope-check me-1"></i>Correos del club</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+      <div class="modal-body"><p class="small text-body-secondary">Salen de <b>${esc(d.remitente)}</b> con el nombre del club, solo con las plantillas del distrito y solo a socios y voluntarios con correo. Cada socio elige qué avisos recibe. Hoy: <b>${d.hoy}</b> de ${d.limite} al día.${d.activo ? '' : ' <span class="text-warning-emphasis">El envío aún no está activo en este servidor.</span>'}</p>
+      ${d.rows.length ? `<div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead><tr><th>Fecha</th><th>Socio</th><th>Correo</th><th>Estado</th></tr></thead><tbody>${d.rows.map((x) => { const [l, col] = EST[x.estado] || [x.estado, '#6c757d'];
+        return `<tr><td class="text-nowrap">${new Date(x.created_at).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</td><td>${esc(x.nombre || x.email)}</td><td>${esc(x.plantilla_nombre)}</td><td><span class="badge" style="background:${col}" title="${esc(x.error || '')}">${l}</span></td></tr>`; }).join('')}</tbody></table></div>`
+        : '<p class="text-body-secondary small mb-0">Aún no se han enviado correos.</p>'}</div>`, { size: 'lg' });
+  }
 
   // Enlace de registro: cada socio crea su cuenta solo (rol Socio). El enlace solo se ve al crearlo: cambiarlo invalida el anterior.
   async function enlaceRegistro(url = null) {
@@ -107,8 +118,10 @@ DW.ready.then(async (me) => {
         <div class="dw-card p-2 mb-3 d-flex align-items-center gap-2 flex-wrap"><span class="small text-body-secondary">Acceso a la app</span>${accesoBadge(R0)}
           ${M && !RO_APP && R0.acceso && R0.acceso.rol !== 'owner' && s.user_id !== me.user.id ? `<select class="form-select form-select-sm ms-auto" style="width:auto" data-rol aria-label="Tipo de acceso"><option value="admin" ${R0.acceso.rol === 'admin' ? 'selected' : ''}>Junta: ve y edita todo</option><option value="staff" ${R0.acceso.rol === 'staff' ? 'selected' : ''}>Socio: lo del club y lo suyo</option></select>
             ${R0.acceso.estado === 'invitado' ? '<button class="btn btn-sm btn-light" data-reinv><i class="bi bi-link-45deg"></i> Enlace</button>' : '<button class="btn btn-sm btn-light" data-reinv data-reset="1"><i class="bi bi-key"></i> Restablecer contraseña</button>'}` : ''}
-          ${M && !RO_APP && !R0.acceso ? `<button class="btn btn-sm btn-success ms-auto" data-wa-f><i class="bi bi-whatsapp me-1"></i>${s.invita_at ? 'Reenviar' : 'Enviar'} enlace de ingreso</button>${s.invita_at ? `<span class="small text-body-secondary w-100">Enlace enviado el ${C.day(new Date(s.invita_at).toISOString().slice(0, 10))}, aún no entra.</span>` : ''}` : ''}</div>
-        <div class="d-grid gap-1 mb-3">${linea('bi-envelope', esc(s.email || ''))}${linea('bi-phone', esc(s.telefono || ''))}${linea('bi-briefcase', esc(s.profesion || ''))}${linea('bi-instagram', esc(s.instagram || ''))}</div>
+          ${M && !RO_APP && !R0.acceso ? `<span class="ms-auto d-flex gap-1"><button class="btn btn-sm btn-success" data-wa-f><i class="bi bi-whatsapp me-1"></i>${s.invita_at ? 'Reenviar' : 'Invitar'}</button><button class="btn btn-sm btn-primary" data-mail-f><i class="bi bi-envelope-at me-1"></i>Por correo</button></span>${s.invita_at ? `<span class="small text-body-secondary w-100">Enlace enviado el ${C.day(new Date(s.invita_at).toISOString().slice(0, 10))}, aún no entra.</span>` : ''}` : ''}</div>
+        ${s.telefono || s.email ? `<div class="ro-contacto mb-2">${s.telefono && RO_.telWA(s.telefono) ? `<a href="https://wa.me/${RO_.telWA(s.telefono)}" target="_blank" rel="noopener" style="--c:#25D366"><i class="bi bi-whatsapp"></i>WhatsApp</a>` : ''}${s.telefono ? `<a href="tel:${esc(String(s.telefono).replace(/[^\d+]/g, ''))}" style="--c:#0d6efd"><i class="bi bi-telephone"></i>${esc(s.telefono)}</a>` : ''}${s.email ? `<a href="mailto:${esc(s.email)}" style="--c:#17458F"><i class="bi bi-envelope"></i>${esc(s.email)}</a>` : ''}</div>` : ''}
+        ${mio ? '<div data-avisos-w class="dw-card p-2 mb-3"><div class="small fw-semibold mb-1"><i class="bi bi-bell me-1"></i>Mis avisos por correo</div><div data-avisos><span class="small text-body-secondary">Cargando…</span></div></div>' : ''}
+        <div class="d-grid gap-1 mb-3">${linea('bi-briefcase', esc(s.profesion || ''))}${linea('bi-instagram', esc(s.instagram || ''))}</div>
         <div class="ro-h mt-0">Cargos y certificados</div><div class="small text-body-secondary mb-1">Su activación y los cargos de junta y reconocimientos que ha tenido en el club, cada uno con su certificado.</div>
         <div class="d-grid gap-1 mb-3">${s.activado ? `<a class="ro-certl" href="/api/socios/socios/${s.id}/certificado" target="_blank" rel="noopener"><i class="bi bi-patch-check"></i><span class="flex-grow-1">Activación en el club</span><span class="small text-body-secondary">${C.day(s.activado_at)}</span></a>` : ''}
           ${(d.certificados || []).map((k) => `<a class="ro-certl" href="/api/socios/certificados/${k.id}" target="_blank" rel="noopener"><i class="bi ${k.tipo === 'junta' ? 'bi-person-badge' : 'bi-award'}"></i><span class="flex-grow-1">${esc(k.tipo === 'junta' ? `${k.cargo || 'Junta'}${k.anio ? ` ${k.anio}-${k.anio + 1}` : ''}` : k.titulo || 'Reconocimiento')}</span><span class="small text-body-secondary">${C.day(k.fecha)}</span></a>`).join('')}
@@ -120,7 +133,19 @@ DW.ready.then(async (me) => {
         ${M && !RO_APP ? `<button class="btn btn-light" data-edit><i class="bi bi-pencil me-1"></i>Editar</button><button class="btn btn-light" data-foto><i class="bi bi-camera me-1"></i>Foto</button>${s.junta ? `<button class="btn btn-light" data-firma><i class="bi bi-pen me-1"></i>${R0.tiene_firma ? 'Cambiar firma' : 'Firma'}</button>` : ''}${s.user_id ? '' : '<button class="btn btn-light" data-acceso><i class="bi bi-key me-1"></i>Dar acceso a la app</button>'}` : ''}
       </div>`;
     const on = (sel, f) => el.querySelector(sel)?.addEventListener('click', f);
-    on('[data-wa-f]', () => RO_.invitarWA(s, club, cargar));
+    on('[data-wa-f]', () => RO_.invitar(s, club, cargar, 'whatsapp'));
+    on('[data-mail-f]', () => RO_.invitar(s, club, cargar, 'correo'));
+    // Mis avisos por correo (solo en mi propia ficha)
+    const av = el.querySelector('[data-avisos]');
+    if (av) api('/api/socios/mis-correos').then((d) => {
+      const pintarAv = (cats) => { av.innerHTML = cats.map((x) => `<label class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" data-av="${esc(x.k)}" ${x.on ? 'checked' : ''} ${x.fija ? 'disabled' : ''}><span class="form-check-label small"><b>${esc(x.nombre)}</b> · <span class="text-body-secondary">${esc(x.desc)}</span></span></label>`).join('')
+        + `<div class="small text-body-secondary mt-1">${d.email ? `Llegan a <b>${esc(d.email)}</b> desde ${esc(d.remitente)}.` : 'Tu ficha no tiene correo: pídele a la junta que lo agregue.'}</div>`; };
+      pintarAv(d.categorias);
+      av.addEventListener('change', async () => {
+        const on = Object.fromEntries([...av.querySelectorAll('[data-av]')].map((i) => [i.dataset.av, i.checked]));
+        try { const r = await api('/api/socios/mis-correos', { method: 'PUT', body: { on } }); pintarAv(r.categorias); toast('Avisos actualizados'); } catch (x) { toast(x.message, false); }
+      });
+    }).catch(() => { av.closest('[data-avisos-w]')?.remove(); });
     on('[data-cert]', () => certificado(s));
     on('[data-firma]', async () => { m.hide(); if (await RO_.firmar(`/api/socios/socios/${s.id}/firma`, { titulo: `Firma de ${s.nombre}`, actual: R0.tiene_firma ? `/api/socios/firma/${s.id}?v=${Date.now()}` : null })) cargar(); });
     on('[data-act]', async () => { if (await activar(s)) { m.hide(); ficha(s); } });
@@ -147,7 +172,7 @@ DW.ready.then(async (me) => {
   // Sin acceso: botoncito verde de WhatsApp en la tarjeta para mandarle su enlace personal de ingreso
   const club = me.business.etiqueta || me.business.name;
   const conWA = (s, html) => (M && !RO_APP && !s.acceso && ['activo', 'aspirante'].includes(s.estado)
-    ? `<div class="ro-wa-w">${html}<button type="button" class="ro-wa" data-wa="${s.id}" title="Enviar su enlace de ingreso por WhatsApp" aria-label="Enviar enlace de ingreso a ${esc(s.nombre)} por WhatsApp"><i class="bi bi-whatsapp"></i></button></div>` : html);
+    ? `<div class="ro-wa-w">${html}<span class="ro-wa-g"><button type="button" class="ro-wa" data-wa="${s.id}" title="Invitar por WhatsApp" aria-label="Invitar a ${esc(s.nombre)} por WhatsApp"><i class="bi bi-whatsapp"></i></button><button type="button" class="ro-wa mail" data-mail="${s.id}" title="Invitar por correo" aria-label="Invitar a ${esc(s.nombre)} por correo"><i class="bi bi-envelope-at"></i></button></span></div>` : html);
   const tarjetaJunta = (s) => conWA(s, `<button type="button" class="ro-jcard" data-id="${s.id}">${RO_.avatar(s, 76)}<b>${esc(s.nombre)}</b><span class="cargo" title="${esc(DESC_CARGO[s.cargo] || '')}">${esc(s.cargo)}</span>${accesoBadge(s)}${s.activado ? '' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'}</button>`);
   const tarjetaSocio = (s) => conWA(s, `<button type="button" class="ro-scard" data-id="${s.id}">${RO_.avatar(s, 44)}<span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(s.nombre)}</b><span class="d-flex align-items-center flex-wrap gap-2 mt-1"><span class="small text-body-secondary">${esc(RO_.TIPO[s.tipo_membresia] || '')}</span>${accesoBadge(s)}</span></span>${s.estado !== 'activo' ? C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo)) : s.activado ? '<i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</button>`);
 
@@ -286,7 +311,8 @@ DW.ready.then(async (me) => {
     const c = e.target.closest('[data-cert]'); if (c) return certificado({ id: c.dataset.cert });
     const a = e.target.closest('[data-activar]'); if (a) return activar(rows.find((s) => String(s.id) === a.dataset.activar));
     const mr = e.target.closest('[data-mr]'); if (mr) return myRotary(rows.find((s) => String(s.id) === mr.dataset.mr));
-    const wa = e.target.closest('[data-wa]'); if (wa) return RO_.invitarWA({ id: wa.dataset.wa }, club, cargar);
+    const wa = e.target.closest('[data-wa],[data-mail]');
+    if (wa) { const id = wa.dataset.wa || wa.dataset.mail; return RO_.invitar(rows.find((x) => String(x.id) === id) || { id }, club, cargar, wa.dataset.mail ? 'correo' : 'whatsapp'); }
     const t = e.target.closest('[data-id]'); if (t) ficha(rows.find((s) => String(s.id) === t.dataset.id));
   });
   await cargar();

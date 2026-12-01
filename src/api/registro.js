@@ -17,6 +17,7 @@ import { userByEmail, checkPassword, setPassword } from '../lib/auth.js';
 import { verifyTurnstile } from '../lib/turnstile.js';
 import { programa, conSigla } from '../lib/rotaract.js';
 import { startSession, POLICY_VERSION } from './auth.js';
+import { enviar } from '../lib/correo.js';
 
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const nuevoToken = () => [...crypto.getRandomValues(new Uint8Array(18))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -39,13 +40,26 @@ const soloDigitos = (v) => String(v || '').replace(/\D/g, '');
 export function routes(r) {
   r.post('/api/socios/socios/:id/invitacion', 'manager:socios', async (c) => {
     if (c.readOnly) throw new HttpError(402, 'El club está en solo lectura');
-    const s = await one(c.env, 'SELECT id, nombre, telefono, user_id FROM ro_socios WHERE id = ? AND business_id = ?', Number(c.params.id), c.businessId);
+    const b = await readJson(c.req).catch(() => ({}));
+    const s = await one(c.env, 'SELECT id, nombre, telefono, email, user_id FROM ro_socios WHERE id = ? AND business_id = ?', Number(c.params.id), c.businessId);
     if (!s) throw new HttpError(404, 'No existe ese socio');
+    // Por correo: a su correo (si la junta escribe uno nuevo, queda en la ficha)
+    if (b.canal === 'correo') {
+      const nuevo = b.email ? cast('email', 'email', b.email) : null;
+      if (nuevo && nuevo !== (s.email || '').toLowerCase()) { await c.env.DB.prepare('UPDATE ro_socios SET email = ?, updated_at = ? WHERE id = ?').bind(nuevo, Date.now(), s.id).run(); s.email = nuevo; }
+      if (!s.email) throw new HttpError(400, 'Escribe el correo del socio para enviarle la invitación');
+    }
     if (s.user_id) throw new HttpError(409, 'Ya tiene acceso a la app: desde su ficha o Equipo mándale el enlace para restablecer la contraseña');
     const token = nuevoToken(), t = Date.now();
     await c.env.DB.prepare('UPDATE ro_socios SET invita_hash = ?, invita_at = ?, updated_at = ? WHERE id = ?').bind(await sha(token), t, t, s.id).run();
-    await audit(c, `Creó el enlace de ingreso de ${s.nombre} (WhatsApp)`, { modulo: 'socios' });
-    return json({ url: enlace(c, token), nombre: s.nombre, telefono: s.telefono || null, invita_at: t });
+    let correo = null;
+    if (b.canal === 'correo') {
+      correo = await enviar(c, 'invitacion', [s.id], { enlace: enlace(c, token) });
+      if (correo.fallidos) throw new HttpError(502, 'No se pudo enviar el correo. Revisa la dirección o usa WhatsApp.');
+      if (!correo.enviados && !correo.sin_servicio) throw new HttpError(400, 'A este socio no se le puede escribir por correo (solo a socios y voluntarios activos con correo válido)');
+    }
+    await audit(c, `Creó el enlace de ingreso de ${s.nombre} (${b.canal === 'correo' ? 'correo' : 'WhatsApp'})`, { modulo: 'socios' });
+    return json({ url: enlace(c, token), nombre: s.nombre, telefono: s.telefono || null, email: s.email || null, invita_at: t, correo });
   });
 
   r.get('/api/socios/registro', 'manager:socios', async (c) => {

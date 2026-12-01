@@ -14,6 +14,7 @@ import { json, readJson, HttpError } from '../lib/http.js';
 import { crud, all, one, today, cast } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
 import { socioDeSesionOError, ordenDelDia, logoOficial, cargoOrden, anioRotarioDe } from '../lib/rotaract.js';
+import { avisar } from '../lib/correo.js';
 
 const MOD = 'reuniones';
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -24,12 +25,17 @@ function horas(row) {
   if (row.hora_ini && row.hora_fin && row.hora_fin <= row.hora_ini) throw new HttpError(400, 'La hora de fin debe ser después de la de inicio');
 }
 
+const fechaLarga = (d) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) : '');
+const datosReunion = (c, r) => ({ reunion: r.titulo || 'la reunión', fecha: fechaLarga(r.fecha), hora: r.hora_ini || 'la hora citada', lugar: r.lugar || (r.modalidad === 'virtual' ? 'virtual (enlace en la app)' : 'por confirmar'), enlace: `${c.url.origin}/staff/reuniones.html` });
 export const ENTITIES = {
   reuniones: { table: 'ro_reuniones', label: 'la reunión', title: 'titulo', search: ['titulo', 'lugar', 'minuta'], crear: 'manager', order: 'fecha DESC, hora_ini',
     fields: { tipo: TIPOS, titulo: 'text!', fecha: 'date!', hora_ini: 'text', hora_fin: 'text', lugar: 'text', modalidad: ['presencial', 'virtual', 'mixta'], enlace: 'url',
       descripcion: 'long', minuta: 'doc', compromisos: 'long', estado: ['programada', 'confirmada', 'realizada', 'cancelada'], proyecto_id: 'int' },
     refs: { proyecto_id: 'ro_proyectos' },
     beforeCreate: (c, row) => horas(row), beforeUpdate: (c, row) => horas(row),
+    // Correo a los socios (plantillas del distrito): convocatoria al crearla y aviso si se cancela
+    afterCreate(c, id, row) { if (row.fecha >= today() && row.estado !== 'cancelada') avisar(c, 'reunion_nueva', 'todos', datosReunion(c, row)); },
+    afterUpdate(c, id, row, before) { if (row.estado === 'cancelada' && before.estado !== 'cancelada' && (row.fecha || before.fecha) >= today()) avisar(c, 'reunion_cancelada', 'todos', datosReunion(c, { ...before, ...row })); },
     async beforeDelete(c, before) { await c.env.DB.batch([c.env.DB.prepare('DELETE FROM ro_asistencia WHERE business_id = ? AND reunion_id = ?').bind(c.businessId, before.id), c.env.DB.prepare('DELETE FROM ro_reunion_invitados WHERE business_id = ? AND reunion_id = ?').bind(c.businessId, before.id)]); },
     async decorate(c, rows) {
       if (!rows.length) return rows;
