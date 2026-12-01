@@ -4,7 +4,8 @@ DW.ready.then(async (me) => {
   const { api, esc, toast, modal, confirm } = window.App;
   const view = document.querySelector('[data-view]'), acciones = document.querySelector('[data-acciones]');
   const ROL = { owner: 'Presidencia', admin: 'Junta', staff: 'Socio' };
-  const M = me.canManage && !me.business.readOnly;
+  const M = me.canManage && !me.business.readOnly, DUENO = me.role === 'owner' && !me.business.readOnly;
+  const club = me.business.etiqueta || me.business.name;
   let data = { users: [], catalogo: [] };
 
   // Enlace de acceso: invitación (aún sin contraseña) o restablecer contraseña (ya activa). Se copia o se manda por WhatsApp.
@@ -41,8 +42,16 @@ DW.ready.then(async (me) => {
       { label: 'Persona', main: true, html: (u) => `${esc(u.name || u.email)}<div class="small text-body-secondary fw-normal">${esc(u.email)}${u.status === 'invited' ? ' · invitación pendiente' : ''}</div>` },
       { label: 'Rol', html: (u) => (M && u.role !== 'owner' && u.id !== me.user.id ? `<select class="form-select form-select-sm w-auto" data-rol="${esc(u.id)}"><option value="staff" ${u.role === 'staff' ? 'selected' : ''}>Socio</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Junta</option></select>` : esc(ROL[u.role] || u.role)) },
       { label: 'Módulos', html: (u) => (u.role === 'staff' ? `<span class="small">${u.modulos.map((id) => esc(data.catalogo.find((m) => m.id === id)?.nombre || id)).join(', ') || '—'}</span>` : '<span class="small text-body-secondary">Todos</span>') },
-      { label: '', cls: 'text-end text-nowrap', html: (u) => (M && u.role !== 'owner' ? `${u.role === 'staff' ? `<button class="btn btn-sm btn-light" data-mods="${esc(u.id)}" title="Módulos"><i class="bi bi-grid"></i></button> ` : ''}<button class="btn btn-sm btn-light" data-link="${esc(u.id)}" data-email="${esc(u.email)}" data-reset="${u.status === 'active' ? 1 : ''}" title="${u.status === 'active' ? 'Restablecer contraseña' : 'Reenviar invitación'}"><i class="bi ${u.status === 'active' ? 'bi-key' : 'bi-link-45deg'}"></i> <span class="d-none d-md-inline">${u.status === 'active' ? 'Restablecer' : 'Invitación'}</span></button> <button class="btn btn-sm btn-light text-danger" data-del="${esc(u.id)}" title="Quitar"><i class="bi bi-person-x"></i></button>` : '') },
-    ], data.users)}</div>`;
+      { label: '', cls: 'text-end text-nowrap', html: (u) => (M && u.role !== 'owner' ? `${DUENO ? `<button class="btn btn-sm btn-light" data-pres="${esc(u.id)}" title="Pasarle la presidencia"><i class="bi bi-person-up"></i></button> ` : ''}${u.role === 'staff' ? `<button class="btn btn-sm btn-light" data-mods="${esc(u.id)}" title="Módulos"><i class="bi bi-grid"></i></button> ` : ''}<button class="btn btn-sm btn-light" data-link="${esc(u.id)}" data-email="${esc(u.email)}" data-reset="${u.status === 'active' ? 1 : ''}" title="${u.status === 'active' ? 'Restablecer contraseña' : 'Reenviar invitación'}"><i class="bi ${u.status === 'active' ? 'bi-key' : 'bi-link-45deg'}"></i> <span class="d-none d-md-inline">${u.status === 'active' ? 'Restablecer' : 'Invitación'}</span></button> <button class="btn btn-sm btn-light text-danger" data-del="${esc(u.id)}" title="Quitar"><i class="bi bi-person-x"></i></button>` : '') },
+    ], data.users)}</div>
+      ${M && data.pendientes?.length ? `<div class="ro-h mt-4"><i class="bi bi-whatsapp text-success me-1"></i>Enlaces enviados (${data.pendientes.length})</div>
+        <p class="small text-body-secondary">Socios a los que ya se les mandó su enlace de ingreso y aún no entran. Puedes reenviarlo (el anterior deja de servir). Se envían desde <a href="/staff/socios.html">Socios</a> con el botón verde de WhatsApp.</p>
+        <div class="dw-card p-0 p-md-2">${window.App.table([
+        { label: 'Socio', main: true, html: (p) => `${esc(p.nombre)}<div class="small text-body-secondary fw-normal">${esc(p.telefono || 'sin celular')}</div>` },
+        { label: 'Enviado', html: (p) => `<span class="small">${new Date(p.invita_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}</span>` },
+        { label: '', cls: 'text-end', html: (p) => `<button class="btn btn-sm btn-success" data-rewa="${p.id}"><i class="bi bi-whatsapp"></i> <span class="d-none d-md-inline">Reenviar</span></button>` },
+      ], data.pendientes)}</div>` : ''}
+      ${DUENO ? `<p class="small text-body-secondary mt-3"><i class="bi bi-arrow-left-right me-1"></i>¿Cambia la presidencia? Con <i class="bi bi-person-up"></i> le pasas la presidencia (propietario) a otra persona del equipo; tú quedas como Junta.</p>` : ''}`;
   }
 
   if (M) { acciones.innerHTML = '<button class="btn btn-primary"><i class="bi bi-person-plus me-1"></i>Invitar</button>'; acciones.firstElementChild.onclick = invitar; }
@@ -57,6 +66,15 @@ DW.ready.then(async (me) => {
       const { el, m } = modal(`<div class="modal-header border-0 pb-0"><h2 class="modal-title h5">Módulos de ${esc(u.name || u.email)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div><div class="modal-body">${casillas(u.modulos)}</div>
         <div class="modal-footer border-0 pt-0"><button class="btn btn-primary" data-ok>Guardar</button></div>`);
       el.querySelector('[data-ok]').onclick = async () => { try { await api(`/api/team/${u.id}`, { method: 'PATCH', body: { modulos: marcados(el) } }); m.hide(); toast('Guardado'); cargar(); } catch (x) { toast(x.message, false); } };
+      return;
+    }
+    const rw = e.target.closest('[data-rewa]');
+    if (rw) return window.RO.invitarWA({ id: rw.dataset.rewa }, club, cargar);
+    const pr = e.target.closest('[data-pres]');
+    if (pr) {
+      const u = data.users.find((x) => x.id === pr.dataset.pres);
+      if (!(await confirm({ title: `¿Pasarle la presidencia a ${u.name || u.email}?`, text: `Queda como propietario de ${club}: maneja todo, incluido el equipo y esta opción. Tú quedas como Junta (sigues viendo y editando todo, pero ya no puedes pasar la presidencia). Recuerda cambiar también el cargo en Socios si corresponde.`, ok: 'Pasar presidencia' }))) return;
+      try { const r = await api(`/api/team/${u.id}/presidencia`, { method: 'POST', body: {} }); toast(r.activo ? 'Presidencia transferida' : 'Presidencia transferida. Aún no ha creado su contraseña: mándale su enlace.'); setTimeout(() => location.reload(), 900); } catch (x) { toast(x.message, false); }
       return;
     }
     const l = e.target.closest('[data-link]');

@@ -181,6 +181,23 @@
     .ro-op.on{border-color:#198754;background:rgba(25,135,84,.07)}.ro-op.on>i{color:#198754}@media (max-width:480px){.ro-op{flex-wrap:wrap}.ro-op .btn{width:100%}}
     .ro-org{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.ro-org__p{padding:10px 12px;border-radius:12px;border:1px solid var(--bs-border-color);display:flex;flex-direction:column;gap:2px}
     .ro-org__p small{font-size:.74rem;color:var(--bs-secondary-color)}.ro-org__p b{font-size:1.1rem;font-variant-numeric:tabular-nums}.ro-org__p span{font-size:.72rem;font-weight:600}
+    .ro-wa-w{position:relative}.ro-wa{position:absolute;top:-7px;right:-7px;width:30px;height:30px;border-radius:50%;border:2px solid var(--bs-body-bg);background:#25D366;color:#fff;display:grid;place-items:center;font-size:.95rem;box-shadow:0 2px 6px rgba(0,0,0,.18);z-index:1}.ro-wa:hover{background:#1ebe5a}
     .ro-org__p.ok{border-color:#198754;background:rgba(25,135,84,.07)}.ro-org__p.ok span{color:#157347}.ro-org__p.plan{background:rgba(var(--dw-p-rgb),.05)}.ro-org__p.full span{color:var(--bs-secondary-color)}@media (max-width:480px){.ro-pago{flex-direction:column;align-items:stretch}.ro-pago__qr{align-self:center}}</style>`);
+  // Enlace PERSONAL de ingreso para un socio sin acceso, por WhatsApp: crea el enlace y abre un modal con Copiar y WhatsApp (a su celular si lo tiene).
+  // La persona solo escribe su correo, confirma su nombre, su cédula y crea su contraseña. Crear otro invalida el anterior.
+  const telWA = (t) => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 10 && d[0] === '3') d = `57${d}`; return d.length >= 11 ? d : ''; };
+  RO.invitarWA = async (socio, club, alListo) => {
+    const { api, esc, toast, modal } = window.App;
+    let r; try { r = await api(`/api/socios/socios/${socio.id}/invitacion`, { method: 'POST', body: {} }); } catch (x) { toast(x.message, false); return; }
+    const tel = telWA(r.telefono), nombre = (r.nombre || '').split(' ')[0];
+    const msg = `Hola ${nombre} 👋 Te invito a la app de ${club}. Entra a este enlace, confirma tu nombre, escribe tu correo y tu cédula, y crea tu contraseña: ${r.url}`;
+    const { el } = modal(`<div class="modal-header border-0 pb-0"><h2 class="modal-title h5"><i class="bi bi-whatsapp text-success me-1"></i>Enlace de ingreso · ${esc(r.nombre)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+      <div class="modal-body"><p class="small">Es solo para <b>${esc(r.nombre)}</b>: al abrirlo queda enlazado a su ficha. Solo tiene que escribir su correo, confirmar su nombre y su cédula, y crear su contraseña.</p>
+        <div class="input-group"><input class="form-control" readonly value="${esc(r.url)}"><button class="btn btn-primary" data-c>Copiar</button></div>
+        <a class="btn btn-success w-100 mt-2" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(msg)}"><i class="bi bi-whatsapp me-1"></i>${tel ? `Enviar a su WhatsApp (${esc(r.telefono)})` : 'Enviar por WhatsApp'}</a>
+        <p class="small text-body-secondary mt-2 mb-0">${tel ? '' : 'No tiene celular en su ficha: WhatsApp te deja elegir el chat. '}Sirve una sola vez. Si generas otro, este deja de servir. Lo ves en Equipo → «Enlaces enviados» hasta que entre.</p></div>`);
+    el.querySelector('[data-c]').onclick = () => navigator.clipboard?.writeText(r.url).then(() => toast('Enlace copiado'));
+    alListo?.();
+  };
   window.RO = RO;
 })();

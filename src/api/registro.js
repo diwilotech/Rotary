@@ -5,6 +5,9 @@
 // Solo guardamos el hash del token; cambiar el enlace invalida el anterior y apagarlo lo deja sin efecto.
 //   GET/POST/DELETE /api/socios/registro           (junta) ver · crear o cambiar · apagar el enlace
 //   GET  /api/registro/:token                     (público) datos del club para la página
+//   POST /api/socios/socios/:id/invitacion        (junta) enlace PERSONAL para un socio sin acceso (se manda por WhatsApp):
+//        abre la misma página, ya con su nombre; solo pone correo, confirma nombre, cédula y contraseña, y queda en SU ficha.
+//        Crear otro invalida el anterior; sirve una vez (al registrarse se borra).
 //   POST /api/registro/:token                     (público, con Turnstile) { nombre, email, telefono, documento, fecha_nacimiento, password, consent, adult, turnstile }
 import { json, readJson, HttpError } from '../lib/http.js';
 import { one, today, cast } from '../lib/crud.js';
@@ -25,7 +28,26 @@ async function clubDelToken(env, token) {
     WHERE k.registro_hash = ? AND b.archived_at IS NULL AND b.status = 'active'`, await sha(token));
 }
 
+// Enlace personal: la ficha del socio (sin usuario aún) a la que está atado el token
+async function socioDelToken(env, token) {
+  if (!/^[0-9a-f]{36}$/.test(String(token || ''))) return null;
+  return one(env, `SELECT s.id, s.nombre, s.email, s.documento, s.user_id, b.id AS business_id, b.name, k.programa, k.es_distrito FROM ro_socios s JOIN businesses b ON b.id = s.business_id
+    LEFT JOIN ro_club_config k ON k.business_id = s.business_id WHERE s.invita_hash = ? AND b.archived_at IS NULL AND b.status = 'active'`, await sha(token));
+}
+const soloDigitos = (v) => String(v || '').replace(/\D/g, '');
+
 export function routes(r) {
+  r.post('/api/socios/socios/:id/invitacion', 'manager:socios', async (c) => {
+    if (c.readOnly) throw new HttpError(402, 'El club está en solo lectura');
+    const s = await one(c.env, 'SELECT id, nombre, telefono, user_id FROM ro_socios WHERE id = ? AND business_id = ?', Number(c.params.id), c.businessId);
+    if (!s) throw new HttpError(404, 'No existe ese socio');
+    if (s.user_id) throw new HttpError(409, 'Ya tiene acceso a la app: desde su ficha o Equipo mándale el enlace para restablecer la contraseña');
+    const token = nuevoToken(), t = Date.now();
+    await c.env.DB.prepare('UPDATE ro_socios SET invita_hash = ?, invita_at = ?, updated_at = ? WHERE id = ?').bind(await sha(token), t, t, s.id).run();
+    await audit(c, `Creó el enlace de ingreso de ${s.nombre} (WhatsApp)`, { modulo: 'socios' });
+    return json({ url: enlace(c, token), nombre: s.nombre, telefono: s.telefono || null, invita_at: t });
+  });
+
   r.get('/api/socios/registro', 'manager:socios', async (c) => {
     const k = await one(c.env, 'SELECT registro_hash, registro_at FROM ro_club_config WHERE business_id = ?', c.businessId);
     return json({ activo: !!k?.registro_hash, desde: k?.registro_at || null });   // el enlace solo se ve al crearlo (guardamos el hash)
@@ -46,7 +68,13 @@ export function routes(r) {
 
   r.get('/api/registro/:token', 'public', async (c) => {
     const k = await clubDelToken(c.env, c.params.token);
-    if (!k) throw new HttpError(404, 'Este enlace de registro ya no sirve. Pide uno nuevo a la junta de tu club.', 'BAD_LINK');
+    if (!k) {
+      const s = await socioDelToken(c.env, c.params.token);
+      if (!s || s.user_id) throw new HttpError(404, 'Este enlace de registro ya no sirve. Pide uno nuevo a la junta de tu club.', 'BAD_LINK');
+      const p = programa(s.programa);
+      // Solo el nombre (lo confirma) y si el club ya tiene su cédula; el correo y la cédula los escribe la persona
+      return json({ club: conSigla(s.name, p.id), programa: p.id, programa_nombre: p.nombre, menores: p.id === 'interact', personal: true, nombre: s.nombre, con_documento: !!soloDigitos(s.documento) });
+    }
     const p = programa(k.programa);
     return json({ club: conSigla(k.name, p.id), programa: p.id, programa_nombre: p.nombre, menores: p.id === 'interact' });
   });
@@ -54,8 +82,15 @@ export function routes(r) {
   r.post('/api/registro/:token', 'public', async (c) => {
     const b = await readJson(c.req);
     await verifyTurnstile(c, b.turnstile);
-    const k = await clubDelToken(c.env, c.params.token);
-    if (!k) throw new HttpError(404, 'Este enlace de registro ya no sirve. Pide uno nuevo a la junta de tu club.', 'BAD_LINK');
+    let k = await clubDelToken(c.env, c.params.token), personal = null;
+    if (!k) {
+      personal = await socioDelToken(c.env, c.params.token);
+      if (!personal || personal.user_id) throw new HttpError(404, 'Este enlace de registro ya no sirve. Pide uno nuevo a la junta de tu club.', 'BAD_LINK');
+      k = { id: personal.business_id, name: personal.name, programa: personal.programa, es_distrito: personal.es_distrito };
+      const doc = soloDigitos(b.documento);
+      if (doc.length < 5) throw new HttpError(400, 'Escribe tu número de cédula');
+      if (soloDigitos(personal.documento) && soloDigitos(personal.documento) !== doc) throw new HttpError(400, 'La cédula no coincide con la que tiene registrada el club. Revísala o pídele a la junta que la corrija.', 'DOC');
+    }
     const nombre = cast('nombre', 'text', b.nombre), mail = cast('email', 'email', b.email);
     if (!nombre || nombre.length < 3) throw new HttpError(400, 'Escribe tu nombre completo');
     if (!mail) throw new HttpError(400, 'Escribe tu correo');
@@ -65,6 +100,9 @@ export function routes(r) {
 
     // La cuenta: si ya existe con contraseña, debe probar que es suya; si no, se crea (o se completa una invitada sin contraseña)
     let user = await userByEmail(c.env, mail);
+    // Enlace personal: el correo no puede ser de otra persona del club (se revisa antes de crear nada)
+    if (personal && user && await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND user_id = ? AND id <> ?', k.id, user.id, personal.id))
+      throw new HttpError(409, 'Ese correo ya está enlazado a otra persona del club. Usa tu propio correo o pide ayuda a la junta.');
     if (user?.password_hash) await checkPassword(c.env, user, mail, b.password, c.req);
     else {
       if (!user) { user = { id: uuid() }; await d.run('INSERT INTO users (id, email, name) VALUES (?, ?, ?)', user.id, mail, nombre); }
@@ -75,7 +113,12 @@ export function routes(r) {
     if (!(await d.first('SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ?', k.id, user.id))) await d.run("INSERT INTO memberships (user_id, business_id, role) VALUES (?, ?, 'staff')", user.id, k.id);
 
     // La ficha de socio: la suya si ya estaba (por usuario o por correo); si no, una nueva como aspirante
-    if (!k.es_distrito) {
+    if (personal) {
+      // Enlace personal: siempre SU ficha (la que se le mandó), aunque el correo no estuviera
+      await c.env.DB.prepare(`UPDATE ro_socios SET user_id = ?, email = COALESCE(email, ?), documento = COALESCE(NULLIF(documento, ''), ?), invita_hash = NULL, updated_at = ? WHERE id = ?`)
+        .bind(user.id, mail, datos.documento, Date.now(), personal.id).run();
+      await audit(cx, `${personal.nombre} entró a la app con su enlace personal`, { modulo: 'socios', origen: 'registro' });
+    } else if (!k.es_distrito) {
       const t = Date.now();
       const ya = await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND user_id = ?', k.id, user.id)
         || await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND lower(email) = ? AND user_id IS NULL ORDER BY id LIMIT 1', k.id, mail);

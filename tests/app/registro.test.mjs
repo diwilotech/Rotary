@@ -37,4 +37,31 @@ export default async function ({ check, client, newBusiness, TS_TOKEN, APP }) {
   await K.app('/api/socios/registro', { method: 'DELETE' });
   const t2 = /\/unirse\/([0-9a-f]{36})$/.exec(g2.data.url)[1];
   check('Registro: apagado, el enlace ya no sirve', (await client()(`/api/registro/${t2}`)).status === 404 && (await K.app('/api/socios/registro')).data.activo === false);
+
+  // Enlace PERSONAL por WhatsApp para un socio sin acceso: solo correo, confirmar nombre, cédula y contraseña → queda en SU ficha
+  const mt = await K.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Marta Sin Acceso', documento: '1.020.304.050', telefono: '3015556677' } });
+  const inv = await K.app(`/api/socios/socios/${mt.data.id}/invitacion`, { method: 'POST', body: {} });
+  const tk = /\/unirse\/([0-9a-f]{36})$/.exec(inv.data.url || '')?.[1];
+  const gi = await client()(`/api/registro/${tk}`);
+  check('Invitación WhatsApp: la junta crea el enlace personal con nombre y celular', inv.status === 200 && !!tk && inv.data.telefono === '3015556677', JSON.stringify(inv.data));
+  check('Invitación WhatsApp: la página sabe que es personal y trae su nombre', gi.status === 200 && gi.data.personal === true && gi.data.nombre === 'Marta Sin Acceso' && gi.data.con_documento === true, JSON.stringify(gi.data));
+  const eqp = (await K.app('/api/team')).data;
+  check('Equipo: muestra los enlaces enviados que aún no entran', eqp.pendientes?.some((x) => x.id === mt.data.id), JSON.stringify(eqp.pendientes));
+  check('Socios: el hash del enlace nunca sale en la lista', !(await K.app('/api/socios/socios')).data.rows.some((x) => 'invita_hash' in x));
+  const mmail = `marta${Date.now()}@ejemplo.com`, MC = client();
+  const mal = await MC(`/api/registro/${tk}`, { method: 'POST', body: { nombre: 'Marta Sin Acceso', email: mmail, documento: '999999', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
+  check('Invitación WhatsApp: con otra cédula no entra (400)', mal.status === 400 && mal.data.code === 'DOC', JSON.stringify(mal.data));
+  const bien = await MC(`/api/registro/${tk}`, { method: 'POST', body: { nombre: 'Marta Sin Acceso', email: mmail, documento: '1020304050', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
+  const fm = (await K.app('/api/socios/socios')).data.rows.filter((x) => x.nombre === 'Marta Sin Acceso');
+  check('Invitación WhatsApp: entra, queda en SU ficha con su correo y sin duplicarse', bien.status === 200 && fm.length === 1 && !!fm[0].user_id && fm[0].email === mmail && (await MC('/api/me')).data.business?.id === K.id, JSON.stringify(fm));
+  check('Invitación WhatsApp: el enlace sirve una sola vez', (await client()(`/api/registro/${tk}`)).status === 404);
+  check('Invitación WhatsApp: a quien ya tiene acceso no se le crea (409)', (await K.app(`/api/socios/socios/${mt.data.id}/invitacion`, { method: 'POST', body: {} })).status === 409);
+
+  // Pasar la presidencia: solo el propietario; el otro queda propietario y él Junta
+  const yo = (await K.app('/api/me')).data.user.id, pid = meP.data.user.id;
+  check('Presidencia: un socio no puede pasarla (403)', (await P(`/api/team/${yo}/presidencia`, { method: 'POST', body: {} })).status === 403);
+  const tp = await K.app(`/api/team/${pid}/presidencia`, { method: 'POST', body: {} });
+  const roles = Object.fromEntries((await K.app('/api/team')).data.users.map((u) => [u.id, u.role]));
+  check('Presidencia: el propietario se la pasa a otro socio y queda como Junta', tp.status === 200 && roles[pid] === 'owner' && roles[yo] === 'admin', JSON.stringify({ tp: tp.data, roles }));
+  check('Presidencia: quien la entregó ya no puede pasarla otra vez (403)', (await K.app(`/api/team/${pid}/presidencia`, { method: 'POST', body: {} })).status === 403);
 }

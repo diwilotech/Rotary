@@ -115,6 +115,16 @@ if (window.top !== window.self) window.top.location.replace('/');
     }
     $('title').textContent = `Únete a ${info.club}`;
     $('sub').textContent = `Crea tu cuenta de socio · ${info.programa_nombre}`;
+    // Enlace personal (lo manda la junta por WhatsApp): ya viene su nombre; solo correo, confirmar nombre, cédula y contraseña
+    if (info.personal) {
+      $('title').textContent = `Hola, ${info.nombre.split(' ')[0]}`;
+      $('sub').textContent = `Entra a ${info.club}: confirma tu nombre, escribe tu correo y tu cédula, y crea tu contraseña.`;
+      f.nombre.value = info.nombre;
+      f.nombre.insertAdjacentHTML('beforebegin', '<label class="small text-body-secondary" style="margin:0 0 -6px">¿Este es tu nombre completo? Corrígelo si hace falta</label>');
+      for (const el of [f.telefono, f.fecha_nacimiento, f.fecha_nacimiento.previousElementSibling]) el.style.display = "none";
+      f.documento.placeholder = info.con_documento ? 'Tu cédula (la que tiene el club)' : 'Tu número de cédula';
+      f.documento.required = true;
+    }
     if (info.menores) f.querySelector('[data-adulto]').textContent = 'Soy mayor de edad o tengo la autorización de mi madre, padre o acudiente.';
     mountTurnstile('registro');
     f.onsubmit = async (e) => {
@@ -122,6 +132,7 @@ if (window.top !== window.self) window.top.location.replace('/');
       err.textContent = '';
       if (f.nombre.value.trim().length < 3) { err.textContent = 'Escribe tu nombre completo'; return; }
       if (!f.email.value.includes('@')) { err.textContent = 'Escribe tu correo'; return; }
+      if (info.personal && f.documento.value.replace(/\D/g, '').length < 5) { err.textContent = 'Escribe tu número de cédula'; return; }
       if (f.password.value.length < 8) { err.textContent = 'La contraseña debe tener al menos 8 caracteres'; return; }
       if (f.password.value !== f.confirm.value) { err.textContent = 'Las contraseñas no coinciden'; return; }
       if (!f.consent.checked || !f.adult.checked) { err.textContent = 'Para continuar, marca las dos autorizaciones'; return; }

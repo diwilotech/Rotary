@@ -106,7 +106,8 @@ DW.ready.then(async (me) => {
         </div>
         <div class="dw-card p-2 mb-3 d-flex align-items-center gap-2 flex-wrap"><span class="small text-body-secondary">Acceso a la app</span>${accesoBadge(R0)}
           ${M && !RO_APP && R0.acceso && R0.acceso.rol !== 'owner' && s.user_id !== me.user.id ? `<select class="form-select form-select-sm ms-auto" style="width:auto" data-rol aria-label="Tipo de acceso"><option value="admin" ${R0.acceso.rol === 'admin' ? 'selected' : ''}>Junta: ve y edita todo</option><option value="staff" ${R0.acceso.rol === 'staff' ? 'selected' : ''}>Socio: lo del club y lo suyo</option></select>
-            ${R0.acceso.estado === 'invitado' ? '<button class="btn btn-sm btn-light" data-reinv><i class="bi bi-link-45deg"></i> Enlace</button>' : '<button class="btn btn-sm btn-light" data-reinv data-reset="1"><i class="bi bi-key"></i> Restablecer contraseña</button>'}` : ''}</div>
+            ${R0.acceso.estado === 'invitado' ? '<button class="btn btn-sm btn-light" data-reinv><i class="bi bi-link-45deg"></i> Enlace</button>' : '<button class="btn btn-sm btn-light" data-reinv data-reset="1"><i class="bi bi-key"></i> Restablecer contraseña</button>'}` : ''}
+          ${M && !RO_APP && !R0.acceso ? `<button class="btn btn-sm btn-success ms-auto" data-wa-f><i class="bi bi-whatsapp me-1"></i>${s.invita_at ? 'Reenviar' : 'Enviar'} enlace de ingreso</button>${s.invita_at ? `<span class="small text-body-secondary w-100">Enlace enviado el ${C.day(new Date(s.invita_at).toISOString().slice(0, 10))}, aún no entra.</span>` : ''}` : ''}</div>
         <div class="d-grid gap-1 mb-3">${linea('bi-envelope', esc(s.email || ''))}${linea('bi-phone', esc(s.telefono || ''))}${linea('bi-briefcase', esc(s.profesion || ''))}${linea('bi-instagram', esc(s.instagram || ''))}</div>
         <div class="ro-h mt-0">Cargos y certificados</div><div class="small text-body-secondary mb-1">Su activación y los cargos de junta y reconocimientos que ha tenido en el club, cada uno con su certificado.</div>
         <div class="d-grid gap-1 mb-3">${s.activado ? `<a class="ro-certl" href="/api/socios/socios/${s.id}/certificado" target="_blank" rel="noopener"><i class="bi bi-patch-check"></i><span class="flex-grow-1">Activación en el club</span><span class="small text-body-secondary">${C.day(s.activado_at)}</span></a>` : ''}
@@ -119,6 +120,7 @@ DW.ready.then(async (me) => {
         ${M && !RO_APP ? `<button class="btn btn-light" data-edit><i class="bi bi-pencil me-1"></i>Editar</button><button class="btn btn-light" data-foto><i class="bi bi-camera me-1"></i>Foto</button>${s.junta ? `<button class="btn btn-light" data-firma><i class="bi bi-pen me-1"></i>${R0.tiene_firma ? 'Cambiar firma' : 'Firma'}</button>` : ''}${s.user_id ? '' : '<button class="btn btn-light" data-acceso><i class="bi bi-key me-1"></i>Dar acceso a la app</button>'}` : ''}
       </div>`;
     const on = (sel, f) => el.querySelector(sel)?.addEventListener('click', f);
+    on('[data-wa-f]', () => RO_.invitarWA(s, club, cargar));
     on('[data-cert]', () => certificado(s));
     on('[data-firma]', async () => { m.hide(); if (await RO_.firmar(`/api/socios/socios/${s.id}/firma`, { titulo: `Firma de ${s.nombre}`, actual: R0.tiene_firma ? `/api/socios/firma/${s.id}?v=${Date.now()}` : null })) cargar(); });
     on('[data-act]', async () => { if (await activar(s)) { m.hide(); ficha(s); } });
@@ -142,8 +144,12 @@ DW.ready.then(async (me) => {
     });
   }
 
-  const tarjetaJunta = (s) => `<button type="button" class="ro-jcard" data-id="${s.id}">${RO_.avatar(s, 76)}<b>${esc(s.nombre)}</b><span class="cargo" title="${esc(DESC_CARGO[s.cargo] || '')}">${esc(s.cargo)}</span>${accesoBadge(s)}${s.activado ? '' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'}</button>`;
-  const tarjetaSocio = (s) => `<button type="button" class="ro-scard" data-id="${s.id}">${RO_.avatar(s, 44)}<span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(s.nombre)}</b><span class="d-flex align-items-center flex-wrap gap-2 mt-1"><span class="small text-body-secondary">${esc(RO_.TIPO[s.tipo_membresia] || '')}</span>${accesoBadge(s)}</span></span>${s.estado !== 'activo' ? C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo)) : s.activado ? '<i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</button>`;
+  // Sin acceso: botoncito verde de WhatsApp en la tarjeta para mandarle su enlace personal de ingreso
+  const club = me.business.etiqueta || me.business.name;
+  const conWA = (s, html) => (M && !RO_APP && !s.acceso && ['activo', 'aspirante'].includes(s.estado)
+    ? `<div class="ro-wa-w">${html}<button type="button" class="ro-wa" data-wa="${s.id}" title="Enviar su enlace de ingreso por WhatsApp" aria-label="Enviar enlace de ingreso a ${esc(s.nombre)} por WhatsApp"><i class="bi bi-whatsapp"></i></button></div>` : html);
+  const tarjetaJunta = (s) => conWA(s, `<button type="button" class="ro-jcard" data-id="${s.id}">${RO_.avatar(s, 76)}<b>${esc(s.nombre)}</b><span class="cargo" title="${esc(DESC_CARGO[s.cargo] || '')}">${esc(s.cargo)}</span>${accesoBadge(s)}${s.activado ? '' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'}</button>`);
+  const tarjetaSocio = (s) => conWA(s, `<button type="button" class="ro-scard" data-id="${s.id}">${RO_.avatar(s, 44)}<span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(s.nombre)}</b><span class="d-flex align-items-center flex-wrap gap-2 mt-1"><span class="small text-body-secondary">${esc(RO_.TIPO[s.tipo_membresia] || '')}</span>${accesoBadge(s)}</span></span>${s.estado !== 'activo' ? C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo)) : s.activado ? '<i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</button>`);
 
   // Acceso a la app: Presidencia (owner) · Junta (admin, ve y edita todo) · Socio (staff, ve lo del club y lo suyo) · invitado · sin acceso
   const ROL = { owner: ['Acceso completo', 'bi-shield-fill-check', '#7c3aed'], admin: ['Junta', 'bi-shield-check', '#0284c7'], staff: ['Socio', 'bi-person-badge', '#16a34a'] };
@@ -280,6 +286,7 @@ DW.ready.then(async (me) => {
     const c = e.target.closest('[data-cert]'); if (c) return certificado({ id: c.dataset.cert });
     const a = e.target.closest('[data-activar]'); if (a) return activar(rows.find((s) => String(s.id) === a.dataset.activar));
     const mr = e.target.closest('[data-mr]'); if (mr) return myRotary(rows.find((s) => String(s.id) === mr.dataset.mr));
+    const wa = e.target.closest('[data-wa]'); if (wa) return RO_.invitarWA({ id: wa.dataset.wa }, club, cargar);
     const t = e.target.closest('[data-id]'); if (t) ficha(rows.find((s) => String(s.id) === t.dataset.id));
   });
   await cargar();
