@@ -6,6 +6,7 @@ DW.ready.then(async (me) => {
   const ROL = { owner: 'Presidencia', admin: 'Junta', staff: 'Socio' };
   const M = me.canManage && !me.business.readOnly, DUENO = me.role === 'owner' && !me.business.readOnly;
   const club = me.business.etiqueta || me.business.name;
+  if (window.RO) window.RO.correos = !!me.correos;
   let data = { users: [], catalogo: [] };
 
   // Enlace de acceso: invitación (aún sin contraseña) o restablecer contraseña (ya activa). Se copia o se manda por WhatsApp.

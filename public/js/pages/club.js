@@ -194,9 +194,9 @@
     const { api, esc, toast, modal } = window.App;
     const { el, m } = modal(`<div class="modal-header border-0 pb-0"><h2 class="modal-title h5"><i class="bi bi-send me-1"></i>Invitar a la app${socio.nombre ? ` · ${esc(socio.nombre)}` : ''}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
       <div class="modal-body"><p class="small text-body-secondary">Le llega un enlace solo para esta persona: entra, confirma su nombre y su cédula, escribe su correo y crea su contraseña. Queda enlazada a su ficha.</p>
-        <div class="ro-canal" role="tablist">
+        <div class="ro-canal" role="tablist" ${RO.correos ? '' : 'style="grid-template-columns:1fr"'}>
           <button type="button" class="ro-canal__b" data-canal="whatsapp" style="--c:#25D366"><i class="bi bi-whatsapp"></i><b>WhatsApp</b><small>${socio.telefono ? esc(socio.telefono) : 'eliges el chat'}</small></button>
-          <button type="button" class="ro-canal__b" data-canal="correo" style="--c:#17458F"><i class="bi bi-envelope-at"></i><b>Correo</b><small>${socio.email ? esc(socio.email) : 'escribe su correo'}</small></button>
+          ${RO.correos ? `<button type="button" class="ro-canal__b" data-canal="correo" style="--c:#17458F"><i class="bi bi-envelope-at"></i><b>Correo</b><small>${socio.email ? esc(socio.email) : 'escribe su correo'}</small></button>` : ''}
         </div>
         <div data-paso class="mt-3"></div></div>`);
     const paso = el.querySelector('[data-paso]');
@@ -228,7 +228,7 @@
       }
     };
     el.querySelectorAll('[data-canal]').forEach((b) => { b.onclick = () => elegir(b.dataset.canal); });
-    elegir(canal);
+    elegir(RO.correos ? canal : 'whatsapp');
   };
   RO.invitarWA = (socio, club, alListo) => RO.invitar(socio, club, alListo, 'whatsapp');
   window.RO = RO;

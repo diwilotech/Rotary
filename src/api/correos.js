@@ -11,7 +11,7 @@ import { json, readJson, HttpError } from '../lib/http.js';
 import { one, all } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
 import { cartera } from '../lib/rotaract.js';
-import { CATEGORIAS, PLANTILLAS, LIMITE_DIA, REMITENTE, plantillasDe, armar, apagadas, enviar } from '../lib/correo.js';
+import { CATEGORIAS, PLANTILLAS, LIMITE_DIA, REMITENTE, correosActivos, plantillasDe, armar, apagadas, enviar } from '../lib/correo.js';
 import { distritoOError } from './distrito.js';
 
 const money = (n) => `$${Math.round(n || 0).toLocaleString('es-CO')}`;
@@ -63,7 +63,7 @@ export function routes(r) {
     const rows = await all(c.env, `SELECT k.id, k.plantilla, k.email, k.estado, k.error, k.created_at, s.nombre FROM ro_correos k LEFT JOIN ro_socios s ON s.id = k.socio_id
       WHERE k.business_id = ? ORDER BY k.id DESC LIMIT 100`, c.businessId);
     const hoy = (await one(c.env, "SELECT COUNT(*) n FROM ro_correos WHERE business_id = ? AND created_at > ? AND estado = 'enviado'", c.businessId, Date.now() - 86400000))?.n || 0;
-    return json({ rows: rows.map((x) => ({ ...x, plantilla_nombre: PLANTILLAS[x.plantilla]?.nombre || x.plantilla })), hoy, limite: LIMITE_DIA, remitente: REMITENTE, activo: !!c.env.CORREO });
+    return json({ rows: rows.map((x) => ({ ...x, plantilla_nombre: PLANTILLAS[x.plantilla]?.nombre || x.plantilla })), hoy, limite: LIMITE_DIA, remitente: REMITENTE, activo: !!c.env.CORREO && correosActivos(c.env) });
   });
 
   r.post('/api/correos/cuotas', 'manager:cuotas', async (c) => {

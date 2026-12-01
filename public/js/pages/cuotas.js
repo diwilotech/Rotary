@@ -14,10 +14,10 @@ DW.ready.then(async (me) => {
   RO.nav('cuotas');
 
   if (W) {
-    acciones.innerHTML = '<button class="btn btn-outline-secondary" data-recordar title="Recordar por correo a quienes deben"><i class="bi bi-envelope-exclamation"></i><span class="d-none d-lg-inline ms-1">Recordar</span></button><button class="btn btn-outline-secondary" data-quien><i class="bi bi-people me-1"></i>¿Quién paga?</button><button class="btn btn-outline-secondary" data-per><i class="bi bi-calendar3 me-1"></i>Periodos</button><button class="btn btn-primary" data-pago><i class="bi bi-plus-lg me-1"></i>Registrar pago</button>';
+    acciones.innerHTML = (me.correos ? '<button class="btn btn-outline-secondary" data-recordar title="Recordar por correo a quienes deben"><i class="bi bi-envelope-exclamation"></i><span class="d-none d-lg-inline ms-1">Recordar</span></button>' : '') + '<button class="btn btn-outline-secondary" data-quien><i class="bi bi-people me-1"></i>¿Quién paga?</button><button class="btn btn-outline-secondary" data-per><i class="bi bi-calendar3 me-1"></i>Periodos</button><button class="btn btn-primary" data-pago><i class="bi bi-plus-lg me-1"></i>Registrar pago</button>';
     acciones.querySelector('[data-pago]').onclick = () => registrar();
     // Recordatorio por correo (plantilla del distrito) a los socios con saldo pendiente que no lo hayan apagado
-    acciones.querySelector('[data-recordar]').onclick = async () => {
+    if (me.correos) acciones.querySelector('[data-recordar]').onclick = async () => {
       const { api, toast, confirm } = window.App;
       if (!(await confirm({ title: '¿Recordar las cuotas por correo?', text: 'Les llega a los socios con saldo pendiente y correo en su ficha, con el valor que deben. Quien apagó los avisos de finanzas no lo recibe.', ok: 'Enviar', danger: false }))) return;
       try { const r = await api('/api/correos/cuotas', { method: 'POST', body: {} });

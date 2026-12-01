@@ -3,12 +3,14 @@
 //  · Solo a socios, honorarios, aspirantes y voluntarios activos con correo (nunca a externos ni retirados).
 //  · Cada socio apaga o prende cada categoría desde la app o desde el enlace del pie del correo (/correo/<token>, con baja en un clic).
 //  · «cuenta» (invitación de ingreso) siempre llega. Máximo LIMITE_DIA correos por club al día. Todo queda en ro_correos.
-// Sin binding (pruebas locales) no se envía nada: queda como «sin_servicio».
+// Apagado mientras CORREOS_ACTIVOS no sea "1" (vars de wrangler.jsonc; en local va en .dev.vars): no se envía ni se registra nada.
+// Sin binding no se envía nada: queda como «sin_servicio».
 import { one, all } from './crud.js';
 import { distritoDe } from './rotaract.js';
 
 export const REMITENTE = 'clubes@rotary.diwilo.com';
 export const LIMITE_DIA = 400;
+export const correosActivos = (env) => env.CORREOS_ACTIVOS === '1';
 
 export const CATEGORIAS = {
   cuenta: { nombre: 'Tu cuenta', desc: 'Invitación para entrar a la app (siempre llega)', fija: true },
@@ -91,6 +93,7 @@ export async function enviar(c, clave, destino, datos = {}, { forzar = false } =
   const base = PLANTILLAS[clave];
   if (!base) throw new Error(`Plantilla desconocida: ${clave}`);
   const bid = c.businessId, out = { enviados: 0, omitidos: 0, fallidos: 0, sin_servicio: 0 };
+  if (!correosActivos(c.env)) return { ...out, apagado: true };
   const dist = await distritoDe(c.env, bid);
   if (dist.es_distrito) return out;
   const p = (await plantillasDe(c.env, dist.clave))[clave];

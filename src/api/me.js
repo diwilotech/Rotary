@@ -25,6 +25,7 @@ export function routes(r) {
       user: { id: s.user_id, email: s.email, name: socio?.nombre || s.name, usuario: s.name },
       business: { id: c.businessId, name: s.business_name, etiqueta: conSigla(s.business_name, dist.programa), slug: s.business_slug, paidUntil: s.paid_until, readOnly: isExpired(s.paid_until) },
       role: c.role,
+      correos: c.env.CORREOS_ACTIVOS === '1',   // correos del club (clubes@rotary.diwilo.com) prendidos
       distrito: dist,   // { codigo, es_distrito }: el perfil del distrito ve /staff/distrito.html
       settings: await businessSettings(c.env, c.businessId),
       modules: mods.map((m) => ({ id: m.id, nombre: m.nombre, icono: m.icono, ruta: m.menu?.ruta, oculto: !!m.menu?.oculto, tipo: m.tipo, orden: m.menu?.orden ?? 99, widgets: m.widgets || [], configurar: m.permisos?.configurar || 'admin' })),

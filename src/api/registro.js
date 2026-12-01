@@ -45,6 +45,7 @@ export function routes(r) {
     if (!s) throw new HttpError(404, 'No existe ese socio');
     // Por correo: a su correo (si la junta escribe uno nuevo, queda en la ficha)
     if (b.canal === 'correo') {
+      if (c.env.CORREOS_ACTIVOS !== '1') throw new HttpError(409, 'El envío de correos está apagado por ahora. Usa WhatsApp.');
       const nuevo = b.email ? cast('email', 'email', b.email) : null;
       if (nuevo && nuevo !== (s.email || '').toLowerCase()) { await c.env.DB.prepare('UPDATE ro_socios SET email = ?, updated_at = ? WHERE id = ?').bind(nuevo, Date.now(), s.id).run(); s.email = nuevo; }
       if (!s.email) throw new HttpError(400, 'Escribe el correo del socio para enviarle la invitación');
