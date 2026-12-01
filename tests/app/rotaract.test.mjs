@@ -554,6 +554,16 @@ export default async function ({ check, newBusiness, newMember }) {
     && !(await B.app('/api/cajas/proyectado')).data.rubros.some((r) => r.categoria === 'Pines' && r.valor));
   const cmy = await A.app('/api/cajas/mayor');
   check('Caja mayor: obligaciones con proyectos (comprometido, por gastar, saldo)', cmy.status === 200 && Array.isArray(cmy.data.proyectos) && typeof cmy.data.por_gastar === 'number' && typeof cmy.data.saldo === 'number' && (await (await newMember(A.id, 'staff')).app('/api/cajas/mayor')).status === 403, JSON.stringify(cmy.data).slice(0, 300));
+  const anA = await A.app('/api/cajas/movimientos', { method: 'POST', body: { caja: 'menor', tipo: 'egreso', fecha: hoy, concepto: 'Gasto que no se dio', categoria: 'Pines', monto: 7000 } });
+  const s0 = (await A.app('/api/cajas/resumen')).data.cajas.find((k) => k.id === 'menor')?.saldo;
+  const an1 = await A.app(`/api/cajas/movimientos/${anA.data.id}/anular`, { method: 'POST', body: { motivo: 'no se compró' } });
+  const s1 = (await A.app('/api/cajas/resumen')).data.cajas.find((k) => k.id === 'menor')?.saldo;
+  const mvA = (await A.app('/api/cajas/movimientos?f_caja=menor')).data.rows.find((x) => x.id === anA.data.id);
+  check('Movimientos: anular lo tacha (no suma) y guarda el monto', an1.status === 200 && s1 === s0 + 7000 && mvA?.anulado_at && mvA.monto_anulado === 7000 && mvA.monto === 0, `${s0} ${s1} ${JSON.stringify(mvA)}`);
+  check('Movimientos: anulado no se edita (409)', (await A.app(`/api/cajas/movimientos/${anA.data.id}`, { method: 'PATCH', body: { monto: 5000 } })).status === 409);
+  const an2 = await A.app(`/api/cajas/movimientos/${anA.data.id}/reactivar`, { method: 'POST' });
+  check('Movimientos: reactivar vuelve a contar', an2.status === 200 && (await A.app('/api/cajas/resumen')).data.cajas.find((k) => k.id === 'menor')?.saldo === s0);
+  await A.app(`/api/cajas/movimientos/${anA.data.id}`, { method: 'DELETE' });
   /* Inversiones del club: nombre propio, cambiar nombre, quitar del año y preparar el año siguiente */
   await A.app('/api/cajas/rubros', { method: 'PUT', body: { categoria: 'Kit de bienvenida', anio: anioR, valor: 30000 } });
   const ren = await A.app('/api/cajas/rubros', { method: 'PUT', body: { categoria: 'Kit de socios', antes: 'Kit de bienvenida', anio: anioR, valor: 40000 } });

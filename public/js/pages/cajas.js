@@ -334,16 +334,25 @@ DW.ready.then(async (me) => {
       fields: (row) => [{ k: 'tipo', label: 'Tipo', type: 'select', options: [['egreso', 'Egreso'], ['ingreso', 'Ingreso']] }, { k: 'fecha', label: 'Fecha', type: 'date', required: true },
         { k: 'concepto', label: 'Concepto', type: 'text', required: true, full: true }, { k: 'categoria', label: 'Categoría', type: 'select', options: opcionesCat(caja) }, { k: 'monto', label: 'Monto', type: 'money', required: true },
         ...(proys.length ? [{ k: 'proyecto_id', label: 'Proyecto (obra)', type: 'select', options: RO.optsProyectos(proys, row?.proyecto_id) }] : []), { k: 'observaciones', label: 'Observaciones', type: 'long' }],
-      columns: [{ label: 'Fecha', html: (m) => C.day(m.fecha) }, { label: 'Concepto', main: true, html: (m) => `${esc(m.concepto)}<div class="small text-body-secondary fw-normal">${esc(m.categoria || '')}${m.proyecto ? ` · ${esc(m.proyecto)}` : ''}${m.pago_id ? ' · <i class="bi bi-wallet2"></i> cuota' : ''}${m.traslado ? ' · <i class="bi bi-arrow-left-right"></i> traslado' : ''}</div>` },
-        { label: 'Monto', cls: 'text-end', html: (m) => `<b class="${m.tipo === 'egreso' ? 'text-danger' : 'text-success'}">${m.tipo === 'egreso' ? '−' : '+'}${C.money(m.monto)}</b>` }],
+      columns: [{ label: 'Fecha', html: (m) => C.day(m.fecha) }, { label: 'Concepto', main: true, html: (m) => `${m.anulado_at ? `<s class="text-body-secondary">${esc(m.concepto)}</s> <span class="badge text-bg-secondary">Anulado</span>` : esc(m.concepto)}${m.anulado_motivo ? `<div class="small text-body-secondary fw-normal fst-italic">${esc(m.anulado_motivo)}</div>` : ''}<div class="small text-body-secondary fw-normal">${esc(m.categoria || '')}${m.proyecto ? ` · ${esc(m.proyecto)}` : ''}${m.pago_id ? ' · <i class="bi bi-wallet2"></i> cuota' : ''}${m.traslado ? ' · <i class="bi bi-arrow-left-right"></i> traslado' : ''}</div>` },
+        { label: 'Monto', cls: 'text-end', html: (m) => (m.anulado_at ? `<s class="text-body-secondary">${m.tipo === 'egreso' ? '−' : '+'}${C.money(m.monto_anulado)}</s>` : `<b class="${m.tipo === 'egreso' ? 'text-danger' : 'text-success'}">${m.tipo === 'egreso' ? '−' : '+'}${C.money(m.monto)}</b>`) }],
       // Ingreso de una cuota: su comprobante y su edición son los de la cuota (solo quien tiene Cuotas)
       rowActions: (m) => (m.pago_id ? (CUO ? `${m.cuota?.comprobante ? `<a class="btn btn-sm btn-light" href="/api/cuotas/pagos/${m.pago_id}/comprobante" target="_blank" rel="noopener" title="Ver comprobante de la cuota"><i class="bi bi-paperclip"></i></a>` : ''}
           ${W ? ` <button class="btn btn-sm btn-light" data-act="csubir" title="${m.cuota?.comprobante ? 'Cambiar' : 'Subir'} comprobante"><i class="bi bi-upload"></i></button> <button class="btn btn-sm btn-light" data-act="ceditar" title="Editar la cuota"><i class="bi bi-pencil"></i></button>` : ''}`
           : '<span class="small text-body-secondary" title="Solo quien tiene Cuotas la edita"><i class="bi bi-lock"></i></span>')
-        : `${m.comprobante ? `<a class="btn btn-sm btn-light" href="/api/cajas/movimientos/${m.id}/comprobante" target="_blank" rel="noopener" title="Ver comprobante"><i class="bi bi-paperclip"></i></a>` : ''}${W ? ` <button class="btn btn-sm btn-light" data-act="subir" title="Adjuntar comprobante"><i class="bi bi-upload"></i></button>` : ''}`),
-      onRow: (m) => { if (!m.pago_id) return true; if (CUO && W) editarCuota(m); return false; },
+        : `${m.comprobante ? `<a class="btn btn-sm btn-light" href="/api/cajas/movimientos/${m.id}/comprobante" target="_blank" rel="noopener" title="Ver comprobante"><i class="bi bi-paperclip"></i></a>` : ''}${W && !m.anulado_at ? ` <button class="btn btn-sm btn-light" data-act="subir" title="Adjuntar comprobante"><i class="bi bi-upload"></i></button>` : ''}${W ? (m.anulado_at
+          ? ` <button class="btn btn-sm btn-outline-success" data-act="reactivar" title="Reactivar: vuelve a contar"><i class="bi bi-arrow-counterclockwise"></i></button>`
+          : ` <button class="btn btn-sm btn-light text-danger" data-act="anular" title="Anular (tachar): no se dio"><i class="bi bi-slash-circle"></i></button>`) : ''}`),
+      onRow: (m) => { if (m.anulado_at) { toast('Está anulado: reactívalo para editarlo', false); return false; } if (!m.pago_id) return true; if (CUO && W) editarCuota(m); return false; },
       onAction: async (a, m) => {
         if (a === 'ceditar') return editarCuota(m);
+        if (a === 'anular') {
+          const out = await C.form({ title: `Anular «${m.concepto}»`, fields: [{ k: 'motivo', label: 'Por qué (no se dio, se devolvió, quedó repetido…)', type: 'text', full: true }], okText: 'Anular' });
+          if (!out) return;
+          try { await api(`/api/cajas/movimientos/${m.id}/anular`, { method: 'POST', body: out }); toast(m.traslado ? 'Traslado anulado (las dos cajas)' : 'Movimiento anulado: ya no suma'); await cargar(); } catch (x) { toast(x.message, false); }
+          return;
+        }
+        if (a === 'reactivar') { try { await api(`/api/cajas/movimientos/${m.id}/reactivar`, { method: 'POST' }); toast('Movimiento reactivado'); await cargar(); } catch (x) { toast(x.message, false); } return; }
         if (a !== 'subir' && a !== 'csubir') return;
         const f = await RO.elegirArchivo(); if (!f) return;
         try { await RO.subir(a === 'csubir' ? `/api/cuotas/pagos/${m.pago_id}/comprobante` : `/api/cajas/movimientos/${m.id}/comprobante`, f); toast('Comprobante adjunto'); tabla.load(); } catch (x) { toast(x.message, false); }

@@ -23,6 +23,7 @@ export const ENTITIES = {
     prepareBody: (b) => ({ caja: 'menor', tipo: 'egreso', ...b }),
     beforeCreate(c, row) { if (!(row.monto > 0)) throw new HttpError(400, 'El monto debe ser mayor que cero'); row.registrado_por = c.session.user_id; },
     beforeUpdate(c, row, before) {
+      if (before.anulado_at) throw new HttpError(409, 'Este movimiento está anulado: reactívalo para editarlo');
       if (before.pago_id) throw new HttpError(409, 'Este ingreso viene de una cuota: edítalo con el botón de la cuota (o desde Cuotas)');
       if (before.traslado && ('monto' in row || 'caja' in row || 'tipo' in row)) throw new HttpError(409, 'Es parte de un traslado: bórralo y hazlo de nuevo');
       if ('monto' in row && !(row.monto > 0)) throw new HttpError(400, 'El monto debe ser mayor que cero');
@@ -71,6 +72,29 @@ export function routes(r) {
     return json({ ok: true, traslado: id }, 201);
   });
 
+  // Anular (tachar) un movimiento que no se dio, o reactivarlo. Un traslado se anula con su pareja. Las cuotas se anulan en Cuotas.
+  async function anular(c, activo) {
+    const m = await one(c.env, 'SELECT * FROM ro_movimientos WHERE id = ? AND business_id = ?', Number(c.params.id) || 0, c.businessId);
+    if (!m) throw new HttpError(404, 'Movimiento no encontrado');
+    if (m.pago_id) throw new HttpError(409, 'Este ingreso viene de una cuota: anúlalo desde Cuotas');
+    if (!activo === !!m.anulado_at) throw new HttpError(409, activo ? 'El movimiento no está anulado' : 'El movimiento ya está anulado');
+    const motivo = activo ? null : String((await readJson(c.req).catch(() => ({}))).motivo || '').trim().slice(0, 300) || null;
+    const ids = m.traslado ? (await all(c.env, 'SELECT id FROM ro_movimientos WHERE business_id = ? AND traslado = ?', c.businessId, m.traslado)).map((x) => x.id) : [m.id];
+    const t = Date.now();
+    for (const id of ids) {
+      await c.env.DB.prepare(activo
+        ? 'UPDATE ro_movimientos SET monto = COALESCE(monto_anulado, monto), monto_anulado = NULL, anulado_at = NULL, anulado_motivo = NULL, updated_at = ? WHERE id = ? AND business_id = ? AND anulado_at IS NOT NULL'
+        : 'UPDATE ro_movimientos SET monto_anulado = monto, monto = 0, anulado_at = ?1, anulado_motivo = ?4, updated_at = ?1 WHERE id = ?2 AND business_id = ?3 AND anulado_at IS NULL')
+        .bind(...(activo ? [t, id, c.businessId] : [t, id, c.businessId, motivo])).run();
+      const ss = await all(c.env, 'SELECT aporte_id FROM ro_aporte_soportes WHERE business_id = ? AND movimiento_id = ?', c.businessId, id);
+      for (const x of ss) await recalcularAporte(c.env, c.businessId, x.aporte_id);
+    }
+    await audit(c, `${activo ? 'Reactivó' : 'Anuló'} el movimiento «${m.concepto}» (${m.monto_anulado ?? m.monto})${motivo ? `: ${motivo}` : ''}`, { modulo: MOD });
+    return json({ ok: true, ids });
+  }
+  r.post('/api/cajas/movimientos/:id/anular', `manager:${MOD}`, (c) => anular(c, false));
+  r.post('/api/cajas/movimientos/:id/reactivar', `manager:${MOD}`, (c) => anular(c, true));
+
   r.post('/api/cajas/movimientos/:id/comprobante', `manager:${MOD}`, async (c) => {
     const m = await api.get(c, 'movimientos', Number(c.params.id));
     const f = await guardarArchivo(c, 'movimientos');
@@ -100,7 +124,7 @@ export function routes(r) {
     // Revisión de cada caja: total histórico de entradas y salidas, en qué se fue más plata (cuando queda en negativo) y
     // cuántos egresos no tienen comprobante (para el cierre del mes).
     const rev = await all(c.env, `SELECT caja, SUM(CASE WHEN tipo = 'ingreso' THEN monto ELSE 0 END) entradas, SUM(CASE WHEN tipo = 'egreso' THEN monto ELSE 0 END) salidas,
-      SUM(tipo = 'egreso' AND comprobante_key IS NULL AND comprobante_url IS NULL AND traslado IS NULL) sin_comprobante, MIN(fecha) desde FROM ro_movimientos WHERE business_id = ? GROUP BY caja`, c.businessId);
+      SUM(tipo = 'egreso' AND comprobante_key IS NULL AND comprobante_url IS NULL AND traslado IS NULL AND anulado_at IS NULL) sin_comprobante, MIN(fecha) desde FROM ro_movimientos WHERE business_id = ? GROUP BY caja`, c.businessId);
     const top = await all(c.env, `SELECT m.caja, COALESCE(p.nombre, m.categoria, 'Sin categoría') rubro, SUM(m.monto) total FROM ro_movimientos m LEFT JOIN ro_proyectos p ON p.id = m.proyecto_id AND p.business_id = m.business_id
       WHERE m.business_id = ? AND m.tipo = 'egreso' GROUP BY m.caja, rubro ORDER BY total DESC`, c.businessId);
     const revision = (k) => { const r = rev.find((x) => x.caja === k) || {}; return { entradas: r.entradas || 0, salidas: r.salidas || 0, sin_comprobante: r.sin_comprobante || 0, desde: r.desde || null, salidas_por: top.filter((x) => x.caja === k).slice(0, 4).map(({ rubro, total }) => ({ rubro, total })) }; };
