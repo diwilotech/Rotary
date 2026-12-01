@@ -30,7 +30,7 @@ if (window.top !== window.self) window.top.location.replace('/');
   async function mountTurnstile(formId) {
     if (!cfg.turnstileSiteKey || widgets[formId] !== undefined) return;
     await loadTurnstile();
-    widgets[formId] = window.turnstile.render($(formId).querySelector('[data-turnstile]'), { sitekey: cfg.turnstileSiteKey, language: 'es', theme: 'light' });
+    widgets[formId] = window.turnstile.render($(formId).querySelector('[data-turnstile]'), { sitekey: cfg.turnstileSiteKey, language: 'es', theme: 'light', size: 'flexible' });
   }
   const tsToken = (formId) => (widgets[formId] !== undefined ? window.turnstile.getResponse(widgets[formId]) : '');
   const tsReset = (formId) => { if (widgets[formId] !== undefined) window.turnstile.reset(widgets[formId]); };
