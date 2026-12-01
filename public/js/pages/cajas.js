@@ -114,11 +114,11 @@ DW.ready.then(async (me) => {
     const inv = p.rubros.filter((r) => !r.distrito);
     lista.innerHTML = `<div class="d-flex align-items-center gap-2 mb-2"><div class="ro-h m-0 flex-grow-1">Inversión del club</div>${W ? '<button class="btn btn-sm btn-link p-0" data-nanio title="Copiar del año anterior y decir qué proyectos siguen"><i class="bi bi-calendar-plus me-1"></i>Preparar año</button>' : ''}</div>
       ${inv.length ? `<div class="ro-rubros">${inv.map((r) => `<div class="ro-rubro">
-        <div class="d-flex align-items-center gap-2"><b class="flex-grow-1 text-truncate small" title="${esc(r.categoria)}">${esc(r.categoria)}</b>${C.chip(...OEST[r.estado])}</div>
-        <div class="small">${C.money(r.pagado)}${r.valor ? ` de ${C.money(r.valor)}` : ' invertido'}</div>
+        <div class="ro-rubro__n" title="${esc(r.categoria)}">${esc(r.categoria)}</div>
+        <div class="ro-rubro__v"><b>${C.money(r.pagado)}</b><span>${r.valor ? `de ${C.money(r.valor)}` : 'invertido'}</span></div>
         ${r.valor ? C.meter(r.pagado, r.valor) : ''}
-        ${W ? `<div class="d-flex gap-1 mt-1"><button class="btn btn-sm btn-primary py-0" data-rpagar="${esc(r.categoria)}"><i class="bi bi-cash me-1"></i>Pagar</button>
-          <button class="btn btn-sm btn-light py-0" data-reditar="${esc(r.categoria)}"><i class="bi bi-pencil me-1"></i>Editar</button></div>` : ''}</div>`).join('')}</div>`
+        <div class="ro-rubro__f">${C.chip(...OEST[r.estado])}${W ? `<span class="ms-auto d-flex gap-1"><button class="btn btn-sm btn-primary" data-rpagar="${esc(r.categoria)}"><i class="bi bi-cash me-1"></i>Pagar</button>
+          <button class="btn btn-sm btn-light" data-reditar="${esc(r.categoria)}" aria-label="Editar"><i class="bi bi-pencil"></i></button></span>` : ''}</div></div>`).join('')}</div>`
         : '<p class="small text-body-secondary mb-2">Sin inversiones este año. Agrega las que el club va a pagar (reconocimientos, camisetas, pines…).</p>'}
       ${W ? '<button class="btn btn-sm btn-link px-0" data-ragregar><i class="bi bi-plus-lg me-1"></i>Nueva inversión</button>' : ''}`;
     avisoNuevoAnio();
@@ -312,7 +312,9 @@ DW.ready.then(async (me) => {
     .ro-plan{display:flex;gap:6px;overflow-x:auto}.ro-plan>span{flex:none;display:flex;flex-direction:column;align-items:center;min-width:74px;padding:6px;border-radius:10px;border:1px solid var(--bs-border-color);font-size:.72rem;position:relative}
     .ro-plan>span b{font-size:.95rem}.ro-plan>span small{font-weight:600}.ro-plan>span.ok{border-color:#198754;background:rgba(25,135,84,.08)}.ro-plan>span.bad{border-color:#dc3545;background:rgba(220,53,69,.06)}
     .ro-plan>span i{position:absolute;top:3px;right:5px;color:#198754}
-    .ro-rubros{display:grid;gap:8px;max-height:420px;overflow-y:auto;padding-right:4px}.ro-rubro{padding:8px 10px;border-radius:12px;border:1px solid var(--bs-border-color);background:rgba(var(--dw-p-rgb),.03)}
+    .ro-rubros{display:grid;gap:10px;max-height:460px;overflow-y:auto;overflow-x:hidden}.ro-rubro{display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px;border-radius:14px;border:1px solid var(--bs-border-color);border-left:4px solid var(--dw-p);background:rgba(var(--dw-p-rgb),.04)}
+    .ro-rubro__n{font-weight:600;overflow-wrap:anywhere;line-height:1.25}.ro-rubro__v{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-variant-numeric:tabular-nums}.ro-rubro__v b{font-size:1.15rem}.ro-rubro__v span{font-size:.8rem;color:var(--bs-secondary-color)}
+    .ro-rubro__f{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed var(--bs-border-color)}.ro-rubro .progress{min-width:0}
     .ro-ob{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ro-ob>div{flex:1 1 calc(50% - 8px);min-width:110px;padding:10px 12px;border-radius:12px;background:rgba(var(--dw-p-rgb),.06)}.ro-ob>i{color:var(--bs-secondary-color)}
     .ro-ob span{display:block;font-size:.75rem;color:var(--bs-secondary-color)}.ro-ob b{font-size:1.25rem;font-variant-numeric:tabular-nums}
     .ro-ob .ok{background:rgba(25,135,84,.12)}.ro-ob .ok b{color:var(--bs-success)}.ro-ob .bad{background:rgba(220,53,69,.12)}.ro-ob .bad b{color:var(--bs-danger)}</style>
