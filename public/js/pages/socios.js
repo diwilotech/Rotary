@@ -172,10 +172,11 @@ DW.ready.then(async (me) => {
 
   // Sin acceso: botoncito verde de WhatsApp en la tarjeta para mandarle su enlace personal de ingreso
   const club = me.business.etiqueta || me.business.name;
-  const conWA = (s, html) => (M && !RO_APP && !s.acceso && ['activo', 'aspirante'].includes(s.estado)
-    ? `<div class="ro-wa-w">${html}<button type="button" class="ro-wa" data-wa="${s.id}" title="${s.invita_at ? 'Reenviar' : 'Enviar'} su enlace de ingreso" aria-label="Enviar a ${esc(s.nombre)} su enlace de ingreso"><i class="bi bi-whatsapp"></i></button></div>` : html);
+  const invitable = (s) => M && !RO_APP && !s.acceso && ['activo', 'aspirante'].includes(s.estado);
+  const conWA = (s, html) => (invitable(s)
+    ? `<div class="ro-wa-w">${html}<button type="button" class="ro-wa" data-wa="${s.id}" title="${s.invita_at ? 'Reenviar' : 'Enviar'} su enlace de ingreso" aria-label="Enviar a ${esc(s.nombre)} su enlace de ingreso">${s.activado && s.estado === 'activo' ? '<i class="bi bi-patch-check-fill ok" title="Activado"></i>' : ''}<i class="bi bi-chat-dots-fill"></i></button></div>` : html);
   const tarjetaJunta = (s) => conWA(s, `<button type="button" class="ro-jcard" data-id="${s.id}">${RO_.avatar(s, 76)}<b>${esc(s.nombre)}</b><span class="cargo" title="${esc(DESC_CARGO[s.cargo] || '')}">${esc(s.cargo)}</span>${accesoBadge(s)}${s.activado ? '' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'}</button>`);
-  const tarjetaSocio = (s) => conWA(s, `<button type="button" class="ro-scard" data-id="${s.id}">${RO_.avatar(s, 44)}<span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(s.nombre)}</b><span class="d-flex align-items-center flex-wrap gap-2 mt-1"><span class="small text-body-secondary">${esc(RO_.TIPO[s.tipo_membresia] || '')}</span>${accesoBadge(s)}</span></span>${s.estado !== 'activo' ? C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo)) : s.activado ? '<i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</button>`);
+  const tarjetaSocio = (s) => conWA(s, `<button type="button" class="ro-scard" data-id="${s.id}">${RO_.avatar(s, 44)}<span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(s.nombre)}</b><span class="d-flex align-items-center flex-wrap gap-2 mt-1"><span class="small text-body-secondary">${esc(RO_.TIPO[s.tipo_membresia] || '')}</span>${accesoBadge(s)}</span></span>${s.estado !== 'activo' ? C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo)) : s.activado && !invitable(s) ? '<i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</button>`);
 
   // Acceso a la app: Presidencia (owner) · Junta (admin, ve y edita todo) · Socio (staff, ve lo del club y lo suyo) · invitado · sin acceso
   const ROL = { owner: ['Acceso completo', 'bi-shield-fill-check', '#7c3aed'], admin: ['Junta', 'bi-shield-check', '#0284c7'], staff: ['Socio', 'bi-person-badge', '#16a34a'] };
