@@ -70,3 +70,4 @@ Partió de CD Academia (misma base: shell, login, panel con marco, contrato con 
 - Toda consulta filtra por negocio. Vencida = solo lectura.
 - Migraciones nuevas: solo agregar, preservar datos.
 - En Diwilo Admin la app está con `modulosPorDefecto: false`: los negocios nuevos arrancan sin módulos.
+- **Finanzas · Caja menor** (2026-12-01): gráfica a lo ancho y abajo 3 tarjetas (Obligaciones · Del distrito · Inversión del club). `rubros()` marca `distrito: true` en «Obligaciones RI y Distrito» y «Bonos distritales» (valor y pagado salen SOLO de cuotas/bonos del distrito y sus pagos enlazados); no van en Inversión del club ni se editan con `PUT /api/cajas/rubros`. Inversiones con nombre libre, renombrar (`antes`, mueve los pagos del año), `DELETE /api/cajas/rubros` (409 con pagos) y `GET|POST /api/cajas/nuevo-anio` (copiar inversiones del año anterior + cerrar proyectos que no siguen).
