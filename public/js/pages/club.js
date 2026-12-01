@@ -111,15 +111,17 @@
       if (plan) {
         const n = plan.cuotas, una = Math.round(base / n);
         const montos = Array.from({ length: n }, (_, i) => (fijo ? Math.round((i === n - 1 ? base - una * (n - 1) : una) * (1 - plan.pct / 100)) : rd(rd(base * (1 - plan.pct / 100)) / n)));
-        filas.push({ k: 'cuotas', ic: 'bi-calendar3', t: `En ${n} cuotas`, s: `${n} × ${C.money(montos[0])}${fijo ? ` · ${plan.fechas.map((f) => C.day(f)).join(', ')}` : ''}${plan.pct ? ` · ${plan.pct}% menos${fijo ? ' en cada una pagada a tiempo' : ''}` : ''}`, v: montos.reduce((a, b) => a + b, 0) });
+        filas.push({ k: 'cuotas', ic: 'bi-calendar3', t: `En ${n} cuotas`, no: d?.perdido ? `Ya no aplica: la cuota del ${C.day(d.perdido.fecha)} no se pagó a tiempo` : null, s: `${n} × ${C.money(montos[0])}${fijo ? ` · ${plan.fechas.map((f) => C.day(f)).join(', ')}` : ''}${plan.pct ? ` · ${plan.pct}% menos${fijo ? ' en cada una pagada a tiempo' : ''}` : ''}`, v: montos.reduce((a, b) => a + b, 0) });
       }
-      if (pr) filas.push({ k: 'completo', ic: 'bi-lightning-charge', t: 'Pago completo', s: `Todo antes del ${C.day(pr.hasta)}${pr.primera ? ' (o al día en la 1ª cuota)' : ''} · ${pr.pct}% de descuento`, v: rd(base * (1 - pr.pct / 100)) });
+      if (pr) filas.push({ k: 'completo', ic: 'bi-lightning-charge', t: 'Pago completo', no: d?.hoy && pr.hasta < d.hoy && !d.pronto_ok ? `Ya no aplica: pasó el ${C.day(pr.hasta)}` : d?.perdido && pr.primera && !d.pronto_ok ? 'Ya no aplica: la 1ª cuota no se pagó a tiempo' : null, s: `Todo antes del ${C.day(pr.hasta)}${pr.primera ? ' (o al día en la 1ª cuota)' : ''} · ${pr.pct}% de descuento`, v: rd(base * (1 - pr.pct / 100)) });
       filas.push({ k: 'sin', ic: 'bi-receipt', t: 'Sin descuento', s: `Valor completo · vence ${C.day(vence)}`, v: base });
       return filas;
     },
     opcionesPago(d, base, vence, { sel = null, pagar = null } = {}) {
       const C = window.App.Crud, filas = this.filasPago(d, base, vence);
-      return `<div class="ro-ops">${filas.map((f) => `<div class="ro-op ${sel === f.k ? 'on' : ''}"><i class="bi ${f.ic}"></i><div class="ro-op__t"><b>${esc(f.t)}${sel === f.k ? ' <span class="badge text-bg-success">Elegida</span>' : ''}</b><small>${esc(f.s)}</small></div><b class="ro-op__v">${C.money(f.v)}</b>${pagar ? pagar(f) : ''}</div>`).join('')}</div>`;
+      // Si las otras ya no aplican, la que queda es la que toca
+      const vivas = filas.filter((f) => !f.no); if (!sel && vivas.length === 1 && filas.length > 1) sel = vivas[0].k;
+      return `<div class="ro-ops">${filas.map((f) => `<div class="ro-op ${sel === f.k ? 'on' : ''} ${f.no ? 'off' : ''}"><i class="bi ${f.ic}"></i><div class="ro-op__t"><b>${esc(f.t)}${sel === f.k ? ` <span class="badge text-bg-success">${vivas.length === 1 ? 'La que toca' : 'Elegida'}</span>` : ''}</b><small>${esc(f.s)}</small>${f.no ? `<small class="text-danger"><i class="bi bi-x-circle me-1"></i>${esc(f.no)}</small>` : ''}</div><b class="ro-op__v">${C.money(f.v)}</b>${pagar && !f.no ? pagar(f) : ''}</div>`).join('')}</div>`;
     },
     // Cuál de las tres opciones va usando un club, según su cobro (motivo del mejor valor que ya le aplica). Sin pagos: ninguna.
     opcionDe(x) { if (!x?.pagado) return null; return /^Pronto/.test(x.motivo || '') ? 'completo' : /cuota/i.test(x.motivo || '') ? 'cuotas' : 'sin'; },
@@ -178,7 +180,7 @@
     .ro-tickets{display:inline-flex;gap:1px;color:#D41367;font-size:.95rem;flex-wrap:wrap}
     .ro-ops{display:grid;gap:8px}.ro-op{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;border:1px solid var(--bs-border-color)}.ro-op>i{font-size:1.15rem;color:var(--dw-p)}
     .ro-op__t{flex:1;min-width:0;display:flex;flex-direction:column}.ro-op__t small{font-size:.74rem;color:var(--bs-secondary-color)}.ro-op__v{font-size:1.1rem;font-variant-numeric:tabular-nums;white-space:nowrap}
-    .ro-op.on{border-color:#198754;background:rgba(25,135,84,.07)}.ro-op.on>i{color:#198754}@media (max-width:480px){.ro-op{flex-wrap:wrap}.ro-op .btn{width:100%}}
+    .ro-op.off{opacity:.55}.ro-op.off .ro-op__v{text-decoration:line-through}.ro-op.on{border-color:#198754;background:rgba(25,135,84,.07)}.ro-op.on>i{color:#198754}@media (max-width:480px){.ro-op{flex-wrap:wrap}.ro-op .btn{width:100%}}
     .ro-org{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.ro-org__p{padding:10px 12px;border-radius:12px;border:1px solid var(--bs-border-color);display:flex;flex-direction:column;gap:2px}
     .ro-org__p small{font-size:.74rem;color:var(--bs-secondary-color)}.ro-org__p b{font-size:1.1rem;font-variant-numeric:tabular-nums}.ro-org__p span{font-size:.72rem;font-weight:600}
     .ro-wa-w{position:relative}.ro-wa-w>.ro-scard{padding-right:66px}.ro-wa{position:absolute;right:10px;top:50%;transform:translateY(-50%);height:30px;min-width:30px;padding:0 9px;border-radius:99px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg);color:#25D366;display:inline-flex;align-items:center;gap:5px;font-size:.95rem;z-index:1}.ro-wa .ok{color:#198754}.ro-wa:hover{border-color:#25D366;background:rgba(37,211,102,.08)}

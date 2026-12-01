@@ -377,7 +377,7 @@ export default async function ({ check, newBusiness, newMember }) {
   const c1 = cobroCuota(qPD, B16, [{ fecha: '2026-09-20', monto: 979200 }], null, '2026-10-15');
   check('Pago distrital: al día en septiembre, sigue la oferta del 17% (falta 1.729.920 para noviembre)', c1.oferta?.monto === 2709120 && c1.saldo === 2709120 - 979200, JSON.stringify(c1));
   const c2 = cobroCuota(qPD, B16, [], null, '2026-10-15');
-  check('Pago distrital: sin la 1ª cuota a tiempo no hay 17% y esa cuota va completa (1.088.000)', !c2.oferta && c2.cuotas_plan[0].monto === 1088000 && c2.total === 1088000 + 979200 * 2 && c2.estado === 'vencida', JSON.stringify(c2));
+  check('Pago distrital: sin la 1ª cuota a tiempo se pierden el plan y el 17%: total sin descuento hasta el 30 de abril', !c2.oferta && !c2.cuotas_plan && c2.plan_perdido?.fecha === '2026-09-30' && c2.total === B16 && c2.a_pagar === B16 && c2.estado === 'pendiente', JSON.stringify(c2));
   const c3 = cobroCuota(qPD, B16, [{ fecha: '2026-09-30', monto: 979200 }, { fecha: '2027-01-31', monto: 979200 }, { fecha: '2027-04-30', monto: 979200 }], null, '2027-05-01');
   check('Pago distrital: las 3 cuotas a tiempo = 2.937.600 y queda pagada', c3.total === 2937600 && c3.estado === 'pagada', JSON.stringify(c3));
   const qc = await D.app('/api/distrito/cuotas', { method: 'POST', body: { nombre: 'Con corte', tipo: 'por_socio', valor_socio: 204000, vence, socios_corte: { fecha: '2025-06-23', clubes: { [A.id]: 16 } } } });

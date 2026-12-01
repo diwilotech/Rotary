@@ -4,7 +4,7 @@
 //     precio vigente es el del descuento; pasada sin pagar, se cobra completo.
 //   · planes: [{cuotas, pct}] → el club elige pagar en N cuotas (mensuales, la última en la fecha de vencimiento) con ese descuento.
 //     Con `fechas` (una por cuota) el plan es el de todos (no hay que elegirlo), cada cuota cae en su fecha y el descuento es
-//     POR CUOTA pagada a tiempo (la que se paga tarde va completa). Con fechas, los valores van exactos (sin redondear a centenas).
+//     POR CUOTA pagada a tiempo. Si una cuota pasa su fecha sin pagarse, el plan se pierde: total sin descuento hasta `vence`. Con fechas, los valores van exactos (sin redondear a centenas).
 //   · pronto con `primera: true` → además exige estar al día en la primera cuota del plan con fechas.
 // Se cobra el menor valor que aplique. Bonos: por socio (cantidad × socios), por club (cantidad) o asignados a mano.
 import { HttpError } from './http.js';
@@ -66,12 +66,17 @@ export function cobroCuota(q, base, pagos, plan, hoy) {
     else if (t.hasta >= hoy) { opciones.push({ total: monto, motivo }); if (!oferta) oferta = { ...t, monto, ahorro: base - monto }; }
   }
   const vigente = plan && (desc.planes || []).find((x) => x.cuotas === plan.cuotas);
-  let cuotas = null;
+  let cuotas = null, perdido = null;
   if (vigente?.fechas) {
     cuotas = cuotasFijas(vigente);
+    // Una cuota que pasó su fecha sin pagarse a tiempo hace perder el plan: se paga el total sin descuento hasta el vencimiento
+    const tarde = cuotas.find((c) => c.fecha < hoy && !c.a_tiempo);
+    if (tarde) { perdido = { fecha: tarde.fecha, n: tarde.n }; cuotas = null; }
+  }
+  if (cuotas) {
     const totalPlan = cuotas.reduce((t, c) => t + c.monto, 0);
     opciones.push({ total: totalPlan, motivo: `${vigente.cuotas} cuotas${vigente.pct ? ` (${vigente.pct}% en cada una pagada a tiempo)` : ''}` });
-  } else if (plan) {
+  } else if (plan && !vigente?.fechas) {
     const pct = vigente ? vigente.pct : plan.pct, totalPlan = redondo(base * (1 - pct / 100)), n = plan.cuotas, una = redondo(totalPlan / n);
     opciones.push({ total: totalPlan, motivo: `Plan de ${n} cuotas${pct ? ` (${pct}%)` : ''}` });
     let acum = 0;
@@ -82,7 +87,7 @@ export function cobroCuota(q, base, pagos, plan, hoy) {
   const proxima = cuotas?.find((c) => !c.pagada) || null;
   const estado = total > 0 && pagado >= total ? 'pagada' : (proxima ? proxima.fecha : q.vence) < hoy ? 'vencida' : 'pendiente';
   return { base, total, descuento: base - total, motivo: mejor.motivo, pagado, saldo, estado, oferta: estado === 'pagada' ? null : oferta,
-    planes: desc.planes || [], pronto: desc.pronto || [], plan: plan ? { cuotas: plan.cuotas, pct: vigente ? vigente.pct : plan.pct } : null, cuotas_plan: cuotas,
+    planes: desc.planes || [], pronto: desc.pronto || [], plan: plan && !perdido ? { cuotas: plan.cuotas, pct: vigente ? vigente.pct : plan.pct } : null, cuotas_plan: cuotas, plan_perdido: perdido,
     a_pagar: estado === 'pagada' ? 0 : aPagar(cuotas, pagado, saldo, hoy),
     proxima_fecha: proxima ? proxima.fecha : q.vence };
 }

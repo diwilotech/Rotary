@@ -95,7 +95,7 @@ DW.ready.then(async (me) => {
     const top = view.querySelector('[data-otop]'), lista = view.querySelector('[data-olista]'), dist = view.querySelector('[data-dist]');
     const col = (k) => view.querySelector(`[data-col="${k}"]`), menor = caja === 'menor' && !!pro;
     view.querySelector('[data-cats-t]').hidden = menor; view.querySelector('[data-cats]').hidden = menor;
-    col('res').hidden = !menor; col('inv').className = menor ? 'col-lg-4' : 'col-12';
+    col('res').hidden = !menor; col('graf').className = menor ? 'col-lg-8' : 'col-12'; col('inv').className = menor ? 'col-lg-4' : 'col-12';
     view.querySelector('[data-nuevo]').innerHTML = '';
     if (!menor) { top.innerHTML = ''; lista.innerHTML = ''; dist.innerHTML = ''; col('dist').hidden = true; return; }
     const p = pro, pct = Math.round((p.pagado / (p.total_obligaciones || 1)) * 100);
@@ -110,7 +110,7 @@ DW.ready.then(async (me) => {
     const dd = delDistrito(p);
     col('dist').hidden = false;
     dist.innerHTML = `${dd || '<div class="ro-h mt-0"><i class="bi bi-diagram-3 me-1"></i>Del distrito</div>'}<div data-myr></div>`;
-    myRotary(dist.querySelector('[data-myr]')).then(() => { if (!dd && !myr.length) { col('dist').hidden = true; col('res').className = col('inv').className = 'col-lg-6'; } else col('res').className = col('inv').className = 'col-lg-4'; });
+    myRotary(dist.querySelector('[data-myr]')).then(() => { const sin = !dd && !myr.length; col('dist').hidden = sin; col('inv').className = sin ? 'col-12' : 'col-lg-4'; });
     const inv = p.rubros.filter((r) => !r.distrito);
     lista.innerHTML = `<div class="d-flex align-items-center gap-2 mb-2"><div class="ro-h m-0 flex-grow-1">Inversión del club</div>${W ? '<button class="btn btn-sm btn-link p-0" data-nanio title="Copiar del año anterior y decir qué proyectos siguen"><i class="bi bi-calendar-plus me-1"></i>Preparar año</button>' : ''}</div>
       ${inv.length ? `<div class="ro-rubros">${inv.map((r) => `<div class="ro-rubro">
@@ -203,7 +203,7 @@ DW.ready.then(async (me) => {
         <div class="d-flex align-items-baseline gap-2 mt-1 flex-wrap"><span class="ro-cobro__v">${C.money(q.total)}</span>${q.descuento ? `<s class="small text-body-secondary">${C.money(q.base)}</s><span class="ro-dchip">−${C.money(q.descuento)}</span>` : ''}<span class="small text-body-secondary ms-auto">pagado ${C.money(q.pagado)}</span></div>
         ${C.meter(q.pagado, q.total || 1)}
         ${q.oferta ? `<div class="ro-oferta"><i class="bi bi-lightning-charge-fill"></i><span>Paga <b>${C.money(Math.max(0, q.oferta.monto - q.pagado))}</b> antes del ${C.day(q.oferta.hasta)} y ahorras <b>${C.money(q.oferta.ahorro)}</b>. Después se cobra completo (${C.money(q.base)}).</span></div>` : ''}
-        ${q.tipo !== 'por_club' || q.planes?.length || q.pronto?.length ? `<div class="small fw-semibold mt-2 mb-1">Cómo pagarla</div>${RO.opcionesPago({ planes: q.planes, pronto: q.pronto }, q.base, q.vence, { sel: RO.opcionDe(q), pagar: (f) => {
+        ${q.tipo !== 'por_club' || q.planes?.length || q.pronto?.length ? `<div class="small fw-semibold mt-2 mb-1">Cómo pagarla</div>${RO.opcionesPago({ planes: q.planes, pronto: q.pronto, perdido: q.plan_perdido, hoy: C.todayCo(), pronto_ok: /^Pronto/.test(q.motivo || '') }, q.base, q.vence, { sel: RO.opcionDe(q), pagar: (f) => {
           if (!W || q.estado === 'pagada') return '';
           const m = f.k === 'cuotas' ? (q.cuotas_plan ? q.a_pagar : 0) : f.k === 'completo' ? (q.oferta ? Math.max(0, q.oferta.monto - q.pagado) : 0) : Math.max(0, q.base - q.pagado);
           return m ? `<button class="btn btn-sm btn-outline-primary" data-dpagar="${q.id}" data-monto="${m}">${f.k === 'cuotas' ? 'Pagar cuota' : 'Pagar'} ${C.money(m)}</button>` : ''; } })}` : ''}
@@ -307,7 +307,7 @@ DW.ready.then(async (me) => {
   view.innerHTML = `<style>.ro-modo-cajita>:not([data-cajita]):not(style){display:none!important}.ro-cajas{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));margin-bottom:16px}
     .ro-caja{display:grid;gap:4px;text-align:left;padding:16px;border-radius:16px;border:2px solid var(--bs-border-color);background:var(--bs-body-bg);color:inherit}
     .ro-caja.on{border-color:var(--dw-p);background:linear-gradient(160deg,rgba(var(--dw-p-rgb),.12),var(--bs-body-bg) 70%)}.ro-caja.on i{color:var(--dw-p)}.ro-saldo{font-size:1.8rem;font-weight:700;font-variant-numeric:tabular-nums}
-    .ro-dgrid{display:grid;gap:12px}.ro-split{display:grid;gap:4px;font-size:.82rem}.ro-split span{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--bs-border-color)}.ro-split b{margin-left:auto;font-variant-numeric:tabular-nums}.ro-split i{color:var(--dw-p)}.ro-dist .ro-op{flex-wrap:wrap}.ro-dist .ro-op .btn{width:100%}.ro-dist .ro-op__t{flex:1;min-width:0}
+    .ro-dgrid{display:grid;gap:12px}.ro-flujo>.dw-bars{flex:1 1 auto;height:auto;min-height:220px}.ro-split{display:grid;gap:4px;font-size:.82rem}.ro-split span{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--bs-border-color)}.ro-split b{margin-left:auto;font-variant-numeric:tabular-nums}.ro-split i{color:var(--dw-p)}.ro-dist .ro-ops{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}.ro-dist .ro-op{flex-direction:column;align-items:flex-start;gap:6px;height:100%}.ro-dist .ro-op>i{font-size:1.4rem}.ro-dist .ro-op__t{flex:1 1 auto;width:100%}.ro-dist .ro-op .btn{width:100%;margin-top:auto}
     .ro-dist{padding:14px;border-radius:14px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg)}
     .ro-plan{display:flex;gap:6px;overflow-x:auto}.ro-plan>span{flex:none;display:flex;flex-direction:column;align-items:center;min-width:74px;padding:6px;border-radius:10px;border:1px solid var(--bs-border-color);font-size:.72rem;position:relative}
     .ro-plan>span b{font-size:.95rem}.ro-plan>span small{font-weight:600}.ro-plan>span.ok{border-color:#198754;background:rgba(25,135,84,.08)}.ro-plan>span.bad{border-color:#dc3545;background:rgba(220,53,69,.06)}
@@ -318,10 +318,11 @@ DW.ready.then(async (me) => {
     .ro-ob .ok{background:rgba(25,135,84,.12)}.ro-ob .ok b{color:var(--bs-success)}.ro-ob .bad{background:rgba(220,53,69,.12)}.ro-ob .bad b{color:var(--bs-danger)}</style>
     <div class="ro-cajas" data-cajas></div><div data-revision></div>
     <div data-nuevo></div>
-    <div class="dw-card mb-3"><div class="d-flex align-items-center gap-2 mb-2" data-flujo-t></div><div data-flujo></div><div class="small text-body-secondary mt-1" data-tot></div></div>
+    <div class="row g-3 mb-3">
+      <div class="col-lg-8" data-col="graf"><div class="dw-card h-100 d-flex flex-column"><div class="d-flex align-items-center gap-2 mb-2" data-flujo-t></div><div class="flex-grow-1 d-flex flex-column ro-flujo" data-flujo></div><div class="small text-body-secondary mt-1" data-tot></div></div></div>
+      <div class="col-lg-4" data-col="res"><div class="dw-card h-100" data-otop></div></div></div>
     <div class="row g-3 mb-3 align-items-start">
-      <div class="col-lg-4" data-col="res"><div class="dw-card" data-otop></div></div>
-      <div class="col-lg-4" data-col="dist" hidden><div class="dw-card" data-dist></div></div>
+      <div class="col-lg-8" data-col="dist" hidden><div class="dw-card" data-dist></div></div>
       <div class="col-lg-4" data-col="inv"><div class="dw-card"><div class="ro-h mt-0" data-cats-t>Inversión del club · año rotario</div><div data-cats></div><div data-olista></div></div></div></div>
     <h2 class="h6 mb-2" data-tit></h2><div data-movs></div><div data-cajita></div>`;
   view.addEventListener('click', async (e) => {
