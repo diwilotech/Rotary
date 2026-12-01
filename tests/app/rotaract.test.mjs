@@ -103,6 +103,11 @@ export default async function ({ check, newBusiness, newMember }) {
   check('Cajas: el ingreso de cuota no se borra desde Finanzas (409)', (await A.app(`/api/cajas/movimientos/${(await A.app('/api/cajas/movimientos?f_categoria=Cuotas')).data.rows[0].id}`, { method: 'DELETE' })).status === 409);
   await A.app(`/api/cuotas/pagos/${rp.data.id}/anular`, { method: 'POST', body: {} });
   check('Cuotas: anular saca el ingreso de la caja', (await A.app('/api/cajas/resumen')).data.cajas[0].saldo === 200000);
+  check('Cuotas: la cuota anulada sale en Anulados de la Caja menor', (await A.app('/api/cajas/anulados?caja=menor')).data.rows.some((x) => x.origen === 'cuota' && x.id === rp.data.id));
+  const rre = await A.app(`/api/cuotas/pagos/${rp.data.id}/reactivar`, { method: 'POST', body: {} });
+  const sre = (await A.app('/api/cajas/resumen')).data.cajas[0].saldo;
+  check('Cuotas: reactivar la vuelve a verificado y a la caja', rre.status === 200 && sre > 200000 && (await A.app(`/api/cuotas/pagos/${rp.data.id}/reactivar`, { method: 'POST', body: {} })).status === 409, `${rre.status} ${sre}`);
+  await A.app(`/api/cuotas/pagos/${rp.data.id}/anular`, { method: 'POST', body: {} });
   check('Cuotas: el personal no ve la cartera (403) y B no ve pagos de A', (await anaU.app('/api/cuotas/cartera')).status === 403 && (await B.app('/api/cuotas/pagos')).data.rows.length === 0);
 
   /* Cuotas editables (solo quien tiene Cuotas) y acceso de cada socio */
@@ -563,6 +568,10 @@ export default async function ({ check, newBusiness, newMember }) {
   check('Movimientos: anulado no se edita (409)', (await A.app(`/api/cajas/movimientos/${anA.data.id}`, { method: 'PATCH', body: { monto: 5000 } })).status === 409);
   const an2 = await A.app(`/api/cajas/movimientos/${anA.data.id}/reactivar`, { method: 'POST' });
   check('Movimientos: reactivar vuelve a contar', an2.status === 200 && (await A.app('/api/cajas/resumen')).data.cajas.find((k) => k.id === 'menor')?.saldo === s0);
+  await A.app(`/api/cajas/movimientos/${anA.data.id}/anular`, { method: 'POST', body: {} });
+  const anl = await A.app('/api/cajas/anulados?caja=menor');
+  check('Movimientos: la caja lista sus anulados', anl.status === 200 && anl.data.rows.some((x) => x.origen === 'movimiento' && x.id === anA.data.id && x.monto === 7000), JSON.stringify(anl.data).slice(0, 200));
+  await A.app(`/api/cajas/movimientos/${anA.data.id}/reactivar`, { method: 'POST' });
   await A.app(`/api/cajas/movimientos/${anA.data.id}`, { method: 'DELETE' });
   /* Inversiones del club: nombre propio, cambiar nombre, quitar del año y preparar el año siguiente */
   await A.app('/api/cajas/rubros', { method: 'PUT', body: { categoria: 'Kit de bienvenida', anio: anioR, valor: 30000 } });

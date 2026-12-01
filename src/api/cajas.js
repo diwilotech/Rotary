@@ -92,6 +92,15 @@ export function routes(r) {
     await audit(c, `${activo ? 'Reactivó' : 'Anuló'} el movimiento «${m.concepto}» (${m.monto_anulado ?? m.monto})${motivo ? `: ${motivo}` : ''}`, { modulo: MOD });
     return json({ ok: true, ids });
   }
+  r.get('/api/cajas/anulados', `manager:${MOD}`, async (c) => {
+    const caja = c.url.searchParams.get('caja') === 'mayor' ? 'mayor' : 'menor';
+    const movs = await all(c.env, `SELECT id, fecha, concepto, categoria, tipo, monto_anulado monto, anulado_at, anulado_motivo motivo, traslado FROM ro_movimientos
+      WHERE business_id = ? AND caja = ? AND anulado_at IS NOT NULL ORDER BY anulado_at DESC LIMIT 200`, c.businessId, caja);
+    const cuotas = caja === 'menor' ? await all(c.env, `SELECT p.id, p.fecha, p.monto, p.updated_at anulado_at, s.nombre socio FROM ro_pagos p LEFT JOIN ro_socios s ON s.id = p.socio_id AND s.business_id = p.business_id
+      WHERE p.business_id = ? AND p.estado = 'anulado' ORDER BY p.updated_at DESC LIMIT 200`, c.businessId) : [];
+    return json({ rows: [...movs.map((m) => ({ ...m, origen: 'movimiento' })), ...cuotas.map((p) => ({ ...p, origen: 'cuota', tipo: 'ingreso', concepto: `Cuota · ${p.socio || 'socio'}`, categoria: 'Cuotas' }))]
+      .sort((a, b) => (b.anulado_at || 0) - (a.anulado_at || 0)) });
+  });
   r.post('/api/cajas/movimientos/:id/anular', `manager:${MOD}`, (c) => anular(c, false));
   r.post('/api/cajas/movimientos/:id/reactivar', `manager:${MOD}`, (c) => anular(c, true));
 

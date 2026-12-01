@@ -358,6 +358,21 @@ DW.ready.then(async (me) => {
         try { await RO.subir(a === 'csubir' ? `/api/cuotas/pagos/${m.pago_id}/comprobante` : `/api/cajas/movimientos/${m.id}/comprobante`, f); toast('Comprobante adjunto'); tabla.load(); } catch (x) { toast(x.message, false); }
       } });
     tabla.load();
+    pintarAnulados();
+  }
+  /* ---------- Anulados de la caja (movimientos y cuotas de socios): se ven y se reactivan ---------- */
+  async function pintarAnulados() {
+    const el = view.querySelector('[data-anulados]'); if (!el) return;
+    let d; try { d = await api(`/api/cajas/anulados?caja=${caja}`); } catch { el.innerHTML = ''; return; }
+    if (!d.rows.length) { el.innerHTML = ''; return; }
+    let abierto = false; try { abierto = sessionStorage.getItem('ro_anul') === '1'; } catch (_) {}
+    el.innerHTML = `<details class="dw-card mt-3" ${abierto ? 'open' : ''}><summary class="fw-semibold"><i class="bi bi-slash-circle me-1 text-danger"></i>Anulados <span class="badge text-bg-secondary">${d.rows.length}</span> <span class="small text-body-secondary fw-normal">· no suman; se pueden reactivar</span></summary>
+      <div class="table-responsive mt-2"><table class="table table-sm align-middle mb-0"><tbody>${d.rows.map((m) => `<tr>
+        <td class="small text-nowrap">${C.day(m.fecha)}</td><td><s class="text-body-secondary">${esc(m.concepto)}</s>${m.origen === 'cuota' ? ' <span class="badge text-bg-light border">cuota</span>' : ''}${m.traslado ? ' <span class="badge text-bg-light border">traslado</span>' : ''}
+          <div class="small text-body-secondary">${esc(m.categoria || '')}${m.motivo ? ` · <i>${esc(m.motivo)}</i>` : ''}</div></td>
+        <td class="text-end text-nowrap"><s class="text-body-secondary">${m.tipo === 'egreso' ? '−' : '+'}${C.money(m.monto)}</s></td>
+        <td class="text-end">${W && (m.origen === 'movimiento' || CUO) ? `<button class="btn btn-sm btn-outline-success text-nowrap" data-react="${m.origen}:${m.id}"><i class="bi bi-arrow-counterclockwise me-1"></i>Reactivar</button>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
+    el.querySelector('details').addEventListener('toggle', (e) => { try { sessionStorage.setItem('ro_anul', e.target.open ? '1' : '0'); } catch (_) {} });
   }
 
   async function editarCuota(m) {
@@ -398,7 +413,7 @@ DW.ready.then(async (me) => {
     <div class="row g-3 mb-3 align-items-start">
       <div class="col-lg-8" data-col="dist" hidden><div class="dw-card" data-dist></div></div>
       <div class="col-lg-4" data-col="inv"><div class="dw-card"><div class="ro-h mt-0" data-cats-t>Inversión del club · año rotario</div><div data-cats></div><div data-olista></div></div></div></div>
-    <h2 class="h6 mb-2" data-tit></h2><div data-movs></div><div data-cajita></div>`;
+    <h2 class="h6 mb-2" data-tit></h2><div data-movs></div><div data-anulados></div><div data-cajita></div>`;
   view.addEventListener('click', async (e) => {
     const y = e.target.closest('[data-ay]'); if (y) { anio += Number(y.dataset.ay); return resumen(); }
     const rp = e.target.closest('[data-rpagar]'); if (rp) return pagarRubro(rp.dataset.rpagar);
@@ -409,6 +424,8 @@ DW.ready.then(async (me) => {
     const re = e.target.closest('[data-reditar]'); if (re) return editarValor(re.dataset.reditar);
     if (e.target.closest('[data-ragregar]')) return agregar();
     if (e.target.closest('[data-nanio]')) return prepararAnio();
+    const ra = e.target.closest('[data-react]');
+    if (ra) { const [o, id] = ra.dataset.react.split(':'); try { await api(o === 'cuota' ? `/api/cuotas/pagos/${id}/reactivar` : `/api/cajas/movimientos/${id}/reactivar`, { method: 'POST', body: {} }); toast(o === 'cuota' ? 'Cuota reactivada: volvió a la Caja menor' : 'Movimiento reactivado'); await cargar(); } catch (x) { toast(x.message, false); } return; }
     const bv = e.target.closest('[data-bventas]'); if (bv) return ventasBono(Number(bv.dataset.bventas));
     if (e.target.closest('[data-nanio-no]')) { try { localStorage.setItem(`ro_nanio_${me.business.id}_${pro.anio}`, '1'); } catch (_) {} view.querySelector('[data-nuevo]').innerHTML = ''; return; }
     const b = e.target.closest('[data-caja]'); if (!b || b.dataset.caja === caja) return;

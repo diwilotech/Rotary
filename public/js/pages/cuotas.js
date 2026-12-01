@@ -80,6 +80,7 @@ DW.ready.then(async (me) => {
         if (!out?.motivo) return; await api(`/api/cuotas/pagos/${p.id}/rechazar`, { method: 'POST', body: { motivo: out.motivo } }); toast('Rechazado');
       }
       if (a === 'anular') { if (!(await window.App.confirm({ title: '¿Anular este pago?', text: 'Sale de la Caja menor y deja de contar en la cartera.', ok: 'Anular' }))) return; await api(`/api/cuotas/pagos/${p.id}/anular`, { method: 'POST', body: {} }); toast('Anulado'); }
+      if (a === 'reactivar') { await api(`/api/cuotas/pagos/${p.id}/reactivar`, { method: 'POST', body: {} }); toast('Pago reactivado: volvió a la Caja menor'); }
       if (a === 'subir') { const f = await RO.elegirArchivo(); if (!f) return; await RO.subir(`/api/cuotas/pagos/${p.id}/comprobante`, f); toast('Comprobante adjunto'); }
       cargar();
     } catch (x) { toast(x.message, false); }
@@ -159,7 +160,8 @@ DW.ready.then(async (me) => {
       { label: 'Comprobante', html: (p) => (p.comprobante ? `<a class="btn btn-sm btn-light" href="/api/cuotas/pagos/${p.id}/comprobante" target="_blank" rel="noopener"><i class="bi bi-paperclip me-1"></i>Ver</a>`
         : `${ANT.test(p.observaciones || '') ? `<span class="badge text-bg-light border me-1" title="${esc(ANT.exec(p.observaciones)[1])}"><i class="bi bi-archive me-1"></i>Sistema anterior</span>` : ''}${W && p.estado !== 'anulado' ? `<button class="btn btn-sm btn-light" data-a="subir" data-p="${p.id}" title="Subir comprobante" aria-label="Subir comprobante"><i class="bi bi-upload"></i></button>` : ANT.test(p.observaciones || '') ? '' : '<span class="text-body-secondary">—</span>'}`) },
       { label: '', cls: 'text-end text-nowrap', html: (p) => (!W ? '' : p.estado === 'pendiente' ? `<button class="btn btn-sm btn-success" data-a="verificar" data-p="${p.id}">Verificar</button> <button class="btn btn-sm btn-outline-danger" data-a="rechazar" data-p="${p.id}">Rechazar</button>`
-        : p.estado === 'verificado' ? `<button class="btn btn-sm btn-light" data-a="editar" data-p="${p.id}" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button> <button class="btn btn-sm btn-light" data-a="anular" data-p="${p.id}" title="Anular" aria-label="Anular"><i class="bi bi-x-circle"></i></button>` : '') }], lista)
+        : p.estado === 'verificado' ? `<button class="btn btn-sm btn-light" data-a="editar" data-p="${p.id}" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button> <button class="btn btn-sm btn-light" data-a="anular" data-p="${p.id}" title="Anular" aria-label="Anular"><i class="bi bi-x-circle"></i></button>`
+        : p.estado === 'anulado' ? `<button class="btn btn-sm btn-outline-success" data-a="reactivar" data-p="${p.id}" title="Reactivar: vuelve a verificado y a la Caja menor"><i class="bi bi-arrow-counterclockwise me-1"></i>Reactivar</button>` : '') }], lista)
       : window.App.empty('bi-receipt', pagos.length ? 'Ningún pago con ese filtro.' : 'Aún no hay ingresos de cuotas.');
   }
 

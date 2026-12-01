@@ -6,7 +6,7 @@
 //   GET  /api/cuotas/pagos?estado=            ingresos con su comprobante
 //   POST /api/cuotas/pagos                    { socio_id, monto, fecha, metodo, observaciones }  la junta lo registra ya verificado
 //   POST /api/cuotas/pagos/:id/comprobante    (cuerpo = foto o PDF)   ·   GET …/comprobante
-//   POST /api/cuotas/pagos/:id/verificar · /rechazar { motivo } · /anular
+//   POST /api/cuotas/pagos/:id/verificar · /rechazar { motivo } · /anular · /reactivar
 //   GET  /api/cuotas/resumen
 import { json, readJson, HttpError } from '../lib/http.js';
 import { crud, all, one, today, cast, MONTH } from '../lib/crud.js';
@@ -172,6 +172,17 @@ export function routes(r) {
       c.env.DB.prepare('DELETE FROM ro_movimientos WHERE business_id = ? AND pago_id = ?').bind(c.businessId, p.id),
     ]);
     await audit(c, `Anuló un pago de cuota por $${p.monto.toLocaleString('es-CO')}`, { modulo: MOD });
+    return json({ ok: true });
+  });
+
+  // Reactivar un pago anulado: vuelve a verificado y su ingreso vuelve a la Caja menor (el comprobante sigue en el pago)
+  r.post('/api/cuotas/pagos/:id/reactivar', `manager:${MOD}`, async (c) => {
+    const p = await pagoOr404(c, c.params.id);
+    if (p.estado !== 'anulado') throw new HttpError(409, 'Solo se reactiva un pago anulado');
+    await c.env.DB.prepare("UPDATE ro_pagos SET estado = 'verificado', updated_at = ? WHERE id = ? AND business_id = ?").bind(Date.now(), p.id, c.businessId).run();
+    const socio = p.socio_id ? await one(c.env, 'SELECT nombre FROM ro_socios WHERE id = ? AND business_id = ?', p.socio_id, c.businessId) : null;
+    await aCaja(c, { ...p, estado: 'verificado' }, socio);
+    await audit(c, `Reactivó un pago de cuota por $${p.monto.toLocaleString('es-CO')}`, { modulo: MOD });
     return json({ ok: true });
   });
 
