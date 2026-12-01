@@ -9,7 +9,7 @@
 import { json, readJson, HttpError } from '../lib/http.js';
 import { all, one, today, cast } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
-import { distritoDe, clubesDelDistrito, anioRotarioDe, PROGRAMAS, EN_DISTRITO, enDistrito, PAGA_CUOTA, bonosClub } from '../lib/rotaract.js';
+import { distritoDe, clubesDelDistrito, anioRotarioDe, PROGRAMAS, EN_DISTRITO, enDistrito, PAGA_CUOTA, bonosClub, vendidosBono } from '../lib/rotaract.js';
 import { asignadosBono, limpiarPago, pagoPublico } from '../lib/cobros.js';
 import { distritoOError, clubDelDistrito } from './distrito.js';
 
@@ -76,15 +76,16 @@ export function routes(r) {
     const d = await distritoOError(c);
     const [bonos, clubes] = await Promise.all([all(c.env, 'SELECT * FROM ro_bonos WHERE distrito = ? AND business_id = ? ORDER BY created_at DESC', d.clave, c.businessId), clubesDelDistrito(c.env, d.codigo, d.programa)]);
     const P = enDistrito(c.env, d.codigo, d.programa);
-    const [asig, soc, movs] = bonos.length ? await Promise.all([
+    const [asig, soc, movs, vts] = bonos.length ? await Promise.all([
       all(c.env, `SELECT * FROM ro_bonos_clubes WHERE bono_id IN (SELECT id FROM ro_bonos WHERE distrito = ? AND business_id = ?)`, d.clave, c.businessId),
       all(c.env, `SELECT business_id, COUNT(*) n FROM ro_socios WHERE ${EN_DISTRITO} AND ${PAGA_CUOTA} GROUP BY business_id`, ...P),
       all(c.env, `SELECT business_id, bono_id, SUM(monto) total FROM ro_movimientos WHERE ${EN_DISTRITO} AND bono_id IS NOT NULL AND tipo = 'egreso' GROUP BY business_id, bono_id`, ...P),
-    ]) : [[], [], []];
+      all(c.env, `SELECT business_id, bono_id, SUM(cantidad) n FROM ro_bono_ventas WHERE ${EN_DISTRITO} GROUP BY business_id, bono_id`, ...P),
+    ]) : [[], [], [], []];
     return json({ rows: bonos.map(({ pago, ...b }) => {
       const por = clubes.map((k) => { const a = asig.find((x) => x.bono_id === b.id && x.club_id === k.id) || {}, socios = soc.find((x) => x.business_id === k.id)?.n || 0;
         const asignados = asignadosBono(b, socios, a.asignados), total = asignados * b.valor, caja = movs.find((x) => x.business_id === k.id && x.bono_id === b.id)?.total || 0, pagado = (a.pagado || 0) + caja;
-        return { club_id: k.id, club: k.name, socios, asignados, vendidos: a.vendidos || 0, pagado, pagado_distrito: a.pagado || 0, pagado_caja: caja, total, saldo: Math.max(0, total - pagado) }; });
+        return { club_id: k.id, club: k.name, socios, asignados, vendidos: vendidosBono(asignados, a.vendidos, vts.find((x) => x.business_id === k.id && x.bono_id === b.id)?.n, pagado, b.valor), pagado, pagado_distrito: a.pagado || 0, pagado_caja: caja, total, saldo: Math.max(0, total - pagado) }; });
       const s = (k) => por.reduce((t, x) => t + x[k], 0), pg = (() => { try { return JSON.parse(pago || '') || null; } catch { return null; } })();
       return { ...b, pago: pagoPublico(pago, `/api/cobros/qr?bono=${b.id}`), qr_key: pg?.qr_key || null, clubes: por, asignados: s('asignados'), vendidos: s('vendidos'), total: s('total'), pagado: s('pagado') };
     }) });

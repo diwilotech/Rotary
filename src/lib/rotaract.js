@@ -226,13 +226,16 @@ export async function obligacionesClub(env, bid, { anio = null } = {}) {
 }
 // Bonos del distrito que le tocan al club (por socio, por club o a mano) con lo pagado: lo que registra el distrito + lo que
 // el club pagó desde su Caja menor (movimientos con bono_id). anio = año rotario por la fecha límite (o la de creación).
+// Bonos vendidos de un club: lo que registra el distrito, las ventas con comprador o lo que cubre lo pagado (si pagó todo, vendió todo)
+export const vendidosBono = (asignados, distrito, ventas, pagado, valor) => Math.min(asignados, Math.max(distrito || 0, ventas || 0, valor > 0 ? Math.floor((pagado || 0) / valor) : 0));
 export async function bonosClub(env, bid, { anio = null } = {}) {
   const { clave } = await distritoDe(env, bid);
-  const [bonos, n, asig, movs] = await Promise.all([
+  const [bonos, n, asig, movs, ventas] = await Promise.all([
     all(env, 'SELECT * FROM ro_bonos WHERE distrito = ? ORDER BY created_at DESC', clave),
     sociosQueCuentan(env, bid),
     all(env, 'SELECT bono_id, asignados, vendidos, pagado FROM ro_bonos_clubes WHERE club_id = ?', bid),
     all(env, "SELECT bono_id, SUM(monto) total FROM ro_movimientos WHERE business_id = ? AND bono_id IS NOT NULL AND tipo = 'egreso' GROUP BY bono_id", bid),
+    all(env, 'SELECT bono_id, SUM(cantidad) n FROM ro_bono_ventas WHERE business_id = ? GROUP BY bono_id', bid),
   ]);
   const hoy = today();
   return bonos.map((b) => {
@@ -240,7 +243,7 @@ export async function bonosClub(env, bid, { anio = null } = {}) {
     const pagado = (a.pagado || 0) + (movs.find((x) => x.bono_id === b.id)?.total || 0);
     const anioB = anioRotarioDe(b.vence || new Date(b.created_at || Date.now()).toISOString().slice(0, 10));
     return { id: b.id, nombre: b.nombre, valor: b.valor, vence: b.vence, notas: b.notas, reparto: b.reparto, cantidad: b.cantidad, socios: n, anio: anioB,
-      asignados, vendidos: a.vendidos || 0, total, pagado, saldo: Math.max(0, total - pagado),
+      asignados, vendidos: vendidosBono(asignados, a.vendidos, ventas.find((x) => x.bono_id === b.id)?.n, pagado, b.valor), con_comprador: ventas.find((x) => x.bono_id === b.id)?.n || 0, total, pagado, saldo: Math.max(0, total - pagado),
       estado: total > 0 && pagado >= total ? 'pagada' : b.vence && b.vence < hoy ? 'vencida' : 'pendiente', pago: pagoPublico(b.pago, `/api/cobros/qr?bono=${b.id}`) };
   }).filter((b) => b.asignados > 0 && (!anio || b.anio === anio));
 }

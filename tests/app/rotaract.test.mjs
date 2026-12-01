@@ -393,6 +393,13 @@ export default async function ({ check, newBusiness, newMember }) {
   const rb = (await A.app('/api/cajas/proyectado')).data.rubros.find((x) => x.categoria === 'Bonos distritales');
   const bsD = (await D.app('/api/distrito/bonos')).data.rows.find((x) => x.id === bs.data.id)?.clubes.find((x) => x.club_id === A.id);
   check('Bonos: el club los paga desde la Caja menor; salen en sus obligaciones y el distrito lo ve', pb.status === 201 && rb?.bonos.some((x) => x.id === bs.data.id && x.pagado === 5000) && rb.valor_distrito >= bsA.total && bsD?.pagado_caja === 5000, JSON.stringify(rb));
+  const sA = (await A.app('/api/socios/socios')).data.rows?.[0];
+  const v1 = await A.app(`/api/cajas/bonos/${bs.data.id}/ventas`, { method: 'POST', body: { socio_id: sA?.id, comprador: 'Ana Compradora', cantidad: 2 } });
+  const vl = await A.app(`/api/cajas/bonos/${bs.data.id}/ventas`);
+  check('Bonos: el club registra a quién vendió y qué socio (cuenta en vendidos)', v1.status === 201 && vl.data.con_comprador === 2 && vl.data.rows[0].comprador === 'Ana Compradora' && vl.data.bono.vendidos >= 2, JSON.stringify(vl.data).slice(0, 300));
+  check('Bonos: no más ventas que bonos asignados (400); otro club no las ve (404)', (await A.app(`/api/cajas/bonos/${bs.data.id}/ventas`, { method: 'POST', body: { comprador: 'X', cantidad: bsA.asignados } })).status === 400
+    && (await B.app(`/api/cajas/bonos/${bs.data.id}/ventas`)).status === 404);
+  check('Bonos: borrar una venta', (await A.app(`/api/cajas/bonos/ventas/${v1.data.id}`, { method: 'DELETE' })).status === 200 && (await A.app(`/api/cajas/bonos/${bs.data.id}/ventas`)).data.con_comprador === 0);
   check('Bonos: otro distrito no lo paga (404)', (await B.app(`/api/cajas/bonos/${bs.data.id}/pagar`, { method: 'POST', body: { monto: 5000 } })).status === 404);
   // Equipo distrital y certificados del distrito; le salen a la persona en «Lo tuyo» (por su correo)
   const mailA = (await A.app('/api/me')).data.user.email, prs = (await D.app('/api/distrito/personas')).data.rows;

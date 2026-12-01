@@ -149,6 +149,40 @@ DW.ready.then(async (me) => {
         <div class="ro-rubro__f small"><span>Este año ${C.money(p.gastado_anio)}</span>${p.abierto && p.comprometido ? `<span class="ms-auto ${p.por_gastar ? '' : 'text-success'}">${p.por_gastar ? `Faltan ${C.money(p.por_gastar)}` : 'Completo'}</span>` : ''}</div></div>`).join('')}</div>`
         : `<p class="small text-body-secondary mb-0">Ningún proyecto se alimenta todavía de esta caja. Registra el aporte del club (Caja mayor) en el proyecto${imp ? ' desde Impacto' : ''} o elige el proyecto al registrar un egreso.</p>`}`;
   }
+  /* ---------- Ventas de bonos: qué socio vendió cada bono y a quién ---------- */
+  let socios = null;
+  async function ventasBono(id) {
+    let d; try { d = await api(`/api/cajas/bonos/${id}/ventas`); } catch (x) { return toast(x.message, false); }
+    const { el, m } = window.App.modal(`<div class="modal-header border-0 pb-0"><h2 class="modal-title h5">Ventas · ${esc(d.bono.nombre)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div><div class="modal-body" data-vb></div>`, { size: 'modal-lg' });
+    const pintar = () => {
+      const falta = d.bono.asignados - d.con_comprador;
+      el.querySelector('[data-vb]').innerHTML = `<div class="ro-ob mb-3"><div><span>Bonos del club</span><b>${C.num(d.bono.asignados)}</b></div><div><span>Vendidos</span><b>${C.num(d.bono.vendidos)}</b></div><div class="${falta ? '' : 'ok'}"><span>Con comprador</span><b>${C.num(d.con_comprador)}</b></div></div>
+        ${d.bono.vendidos > d.con_comprador ? `<div class="alert alert-warning py-2 small">Faltan ${C.num(d.bono.vendidos - d.con_comprador)} bonos por registrar: a quién se vendió y qué socio lo vendió.</div>` : ''}
+        ${d.rows.length ? `<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Socio que vendió</th><th>Comprador</th><th class="text-end">Bonos</th><th>Fecha</th>${W ? '<th></th>' : ''}</tr></thead><tbody>
+          ${d.rows.map((v) => `<tr><td>${v.socio ? esc(v.socio) : '<span class="text-body-secondary">—</span>'}</td><td><b>${esc(v.comprador)}</b>${v.telefono ? `<div class="small text-body-secondary">${esc(v.telefono)}</div>` : ''}${v.numeros ? `<div class="small text-body-secondary">N.º ${esc(v.numeros)}</div>` : ''}</td>
+            <td class="text-end">${C.num(v.cantidad)}</td><td class="small">${C.day(v.fecha)}</td>${W ? `<td class="text-end"><button class="btn btn-sm btn-light" data-ved="${v.id}" aria-label="Editar"><i class="bi bi-pencil"></i></button></td>` : ''}</tr>`).join('')}</tbody></table></div>`
+          : '<p class="small text-body-secondary">Todavía no hay ventas registradas.</p>'}
+        ${W && falta > 0 ? '<button class="btn btn-primary btn-sm" data-vnueva><i class="bi bi-plus-lg me-1"></i>Registrar venta</button>' : ''}`;
+    };
+    const form = async (v) => {
+      socios = socios || await RO.socios();
+      const out = await C.form({ title: v ? 'Editar venta' : 'Registrar venta', fields: [
+        { k: 'socio_id', label: 'Socio que lo vendió', type: 'select', options: RO.optsSocios(socios, 'Sin socio', v?.socio_id) },
+        { k: 'comprador', label: 'A quién se le vendió', type: 'text', required: true }, { k: 'telefono', label: 'Teléfono del comprador', type: 'text' },
+        { k: 'cantidad', label: 'Bonos', type: 'int', required: true }, { k: 'numeros', label: 'Números de los bonos', type: 'text', hint: 'opcional' },
+        { k: 'fecha', label: 'Fecha', type: 'date', required: true }, { k: 'notas', label: 'Notas', type: 'long' }],
+        values: v || { cantidad: 1, fecha: C.todayCo() }, okText: 'Guardar',
+        onDelete: v ? () => api(`/api/cajas/bonos/ventas/${v.id}`, { method: 'DELETE' }) : undefined });
+      if (!out) return;
+      if (out !== 'deleted') { try { await api(v ? `/api/cajas/bonos/ventas/${v.id}` : `/api/cajas/bonos/${id}/ventas`, { method: v ? 'PATCH' : 'POST', body: out }); toast('Venta guardada'); } catch (x) { return toast(x.message, false); } }
+      d = await api(`/api/cajas/bonos/${id}/ventas`); pintar(); resumen();
+    };
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-vnueva]')) return form(null);
+      const ed = e.target.closest('[data-ved]'); if (ed) return form(d.rows.find((x) => x.id === Number(ed.dataset.ved)));
+    });
+    pintar();
+  }
   /* ---------- Empezar el año rotario: inversiones del año anterior + proyectos que siguen ---------- */
   let nuevo = null;
   const anioHoy = () => { const d = C.todayCo(); return +d.slice(0, 4) - (+d.slice(5, 7) < 7 ? 1 : 0); };
@@ -242,7 +276,9 @@ DW.ready.then(async (me) => {
         <div class="d-flex align-items-start gap-2"><span class="ro-cobro__i" style="width:36px;height:36px;font-size:1.05rem"><i class="bi bi-ticket-perforated"></i></span><div class="flex-grow-1 min-w-0"><b class="d-block">${esc(b.nombre)}</b>
           <span class="small text-body-secondary">${b.reparto === 'por_socio' ? `${b.cantidad} por socio · ${b.socios} socios` : b.reparto === 'por_club' ? `${b.cantidad} para el club` : 'asignados por el distrito'}${b.vence ? ` · hasta ${C.day(b.vence)}` : ''}</span></div>${C.chip(...DEST[b.estado])}</div>
         <div class="ro-bonos mt-2"><span><b>${C.num(b.asignados)}</b>bonos</span><span>×</span><span><b>${C.money(b.valor)}</b>cada uno</span><span>=</span><span class="t"><b>${C.money(b.total)}</b>total</span></div>
-        <div class="small d-flex justify-content-between mt-2"><span>Pagado ${C.money(b.pagado)}</span><span>${C.num(b.vendidos)} vendidos</span></div>${C.meter(b.pagado, b.total || 1)}
+        <div class="small d-flex justify-content-between mt-2"><span>Pagado ${C.money(b.pagado)}</span><span><b>${C.num(b.vendidos)}</b> de ${C.num(b.asignados)} vendidos</span></div>${C.meter(b.pagado, b.total || 1)}
+        <div class="ro-bventas mt-2"><i class="bi bi-person-check"></i><span class="flex-grow-1">${b.con_comprador ? `<b>${C.num(b.con_comprador)}</b> con comprador registrado` : 'Aún no se registra a quién se vendieron'}${b.vendidos > b.con_comprador ? ` · <span class="text-danger">faltan ${C.num(b.vendidos - b.con_comprador)}</span>` : ''}</span>
+          <button class="btn btn-sm btn-outline-primary" data-bventas="${b.id}"><i class="bi bi-list-check me-1"></i>${W ? 'Ventas' : 'Ver ventas'}</button></div>
         ${b.pago ? `<div class="mt-2">${RO.fichaPago(b.pago, { compacta: true })}</div>` : ''}
         ${W && b.estado !== 'pagada' ? `<button class="btn btn-primary btn-sm mt-2" data-bpagar="${b.id}"><i class="bi bi-cash me-1"></i>Registrar pago · ${C.money(b.saldo)}</button>` : ''}</div>`;
     return `<div class="ro-h mt-0"><i class="bi bi-diagram-3 me-1"></i>Del distrito</div><div class="small text-body-secondary mb-3">Lo que el club le paga al distrito: la cuota distrital o de representación (con sus formas de pago) y los bonos. Al pagar desde aquí, sale de la Caja menor y queda en Movimientos con su comprobante.</div><div class="ro-dgrid">${cs.map(cuota).join('')}${bs.map(bono).join('')}</div>`;
@@ -334,7 +370,7 @@ DW.ready.then(async (me) => {
   view.innerHTML = `<style>.ro-modo-cajita>:not([data-cajita]):not(style){display:none!important}.ro-cajas{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));margin-bottom:16px}
     .ro-caja{display:grid;gap:4px;text-align:left;padding:16px;border-radius:16px;border:2px solid var(--bs-border-color);background:var(--bs-body-bg);color:inherit}
     .ro-caja.on{border-color:var(--dw-p);background:linear-gradient(160deg,rgba(var(--dw-p-rgb),.12),var(--bs-body-bg) 70%)}.ro-caja.on i{color:var(--dw-p)}.ro-saldo{font-size:1.8rem;font-weight:700;font-variant-numeric:tabular-nums}
-    .ro-dgrid{display:grid;gap:12px}.ro-proys{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}.ro-proy{display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px;border-radius:14px;border:1px solid var(--bs-border-color);border-left:4px solid var(--dw-p);background:rgba(var(--dw-p-rgb),.04)}.ro-flujo>.dw-bars{flex:1 1 auto;height:auto;min-height:220px}.ro-split{display:grid;gap:4px;font-size:.82rem}.ro-split span{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--bs-border-color)}.ro-split b{margin-left:auto;font-variant-numeric:tabular-nums}.ro-split i{color:var(--dw-p)}.ro-dist .ro-ops{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}.ro-dist .ro-op{flex-direction:column;align-items:flex-start;gap:6px;height:100%}.ro-dist .ro-op>i{font-size:1.4rem}.ro-dist .ro-op__t{flex:1 1 auto;width:100%}.ro-dist .ro-op .btn{width:100%;margin-top:auto}
+    .ro-dgrid{display:grid;gap:12px}.ro-bventas{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:10px;background:rgba(var(--dw-p-rgb),.06);font-size:.85rem}.ro-bventas>i{color:var(--dw-p)}.ro-proys{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}.ro-proy{display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px;border-radius:14px;border:1px solid var(--bs-border-color);border-left:4px solid var(--dw-p);background:rgba(var(--dw-p-rgb),.04)}.ro-flujo>.dw-bars{flex:1 1 auto;height:auto;min-height:220px}.ro-split{display:grid;gap:4px;font-size:.82rem}.ro-split span{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--bs-border-color)}.ro-split b{margin-left:auto;font-variant-numeric:tabular-nums}.ro-split i{color:var(--dw-p)}.ro-dist .ro-ops{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}.ro-dist .ro-op{flex-direction:column;align-items:flex-start;gap:6px;height:100%}.ro-dist .ro-op>i{font-size:1.4rem}.ro-dist .ro-op__t{flex:1 1 auto;width:100%}.ro-dist .ro-op .btn{width:100%;margin-top:auto}
     .ro-dist{padding:14px;border-radius:14px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg)}
     .ro-plan{display:flex;gap:6px;overflow-x:auto}.ro-plan>span{flex:none;display:flex;flex-direction:column;align-items:center;min-width:74px;padding:6px;border-radius:10px;border:1px solid var(--bs-border-color);font-size:.72rem;position:relative}
     .ro-plan>span b{font-size:.95rem}.ro-plan>span small{font-weight:600}.ro-plan>span.ok{border-color:#198754;background:rgba(25,135,84,.08)}.ro-plan>span.bad{border-color:#dc3545;background:rgba(220,53,69,.06)}
@@ -364,6 +400,7 @@ DW.ready.then(async (me) => {
     const re = e.target.closest('[data-reditar]'); if (re) return editarValor(re.dataset.reditar);
     if (e.target.closest('[data-ragregar]')) return agregar();
     if (e.target.closest('[data-nanio]')) return prepararAnio();
+    const bv = e.target.closest('[data-bventas]'); if (bv) return ventasBono(Number(bv.dataset.bventas));
     if (e.target.closest('[data-nanio-no]')) { try { localStorage.setItem(`ro_nanio_${me.business.id}_${pro.anio}`, '1'); } catch (_) {} view.querySelector('[data-nuevo]').innerHTML = ''; return; }
     const b = e.target.closest('[data-caja]'); if (!b || b.dataset.caja === caja) return;
     history.replaceState(null, '', `#${b.dataset.caja}`);
