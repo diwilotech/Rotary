@@ -178,8 +178,16 @@ DW.ready.then(async (me) => {
   const invitable = (s) => M && !RO_APP && !s.acceso && ['activo', 'aspirante'].includes(s.estado);
   const conWA = (s, html) => (invitable(s)
     ? `<div class="ro-wa-w">${html}<button type="button" class="ro-wa" data-wa="${s.id}" title="${s.invita_at ? 'Reenviar' : 'Enviar'} su enlace de ingreso" aria-label="Enviar a ${esc(s.nombre)} su enlace de ingreso">${s.activado && s.estado === 'activo' ? '<i class="bi bi-patch-check-fill ok" title="Activado"></i>' : ''}<i class="bi bi-chat-dots-fill"></i></button></div>` : html);
-  const tarjetaJunta = (s) => conWA(s, `<button type="button" class="ro-jcard" data-id="${s.id}">${RO_.avatar(s, 76)}<b>${esc(s.nombre)}</b><span class="cargo" title="${esc(DESC_CARGO[s.cargo] || '')}">${esc(s.cargo)}</span>${accesoBadge(s)}${s.activado ? '' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'}</button>`);
-  const tarjetaSocio = (s) => conWA(s, `<button type="button" class="ro-scard" data-id="${s.id}">${RO_.avatar(s, 44)}<span class="flex-grow-1 min-w-0"><b class="d-block text-truncate">${esc(s.nombre)}</b><span class="d-flex align-items-center flex-wrap gap-2 mt-1"><span class="small text-body-secondary">${esc(RO_.TIPO[s.tipo_membresia] || '')}</span>${accesoBadge(s)}</span></span>${s.estado !== 'activo' ? C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo)) : s.activado && !invitable(s) ? '<i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</button>`);
+  // Nombre en tarjetas y tabla: el principal que eligió (nombre + apellido). Con «Nombres completos»: nombres arriba y apellidos abajo, más pequeño.
+  // Si la ficha no tiene los nombres por partes (se creó con el nombre en un solo campo), se ve el nombre completo.
+  let completos = (() => { try { return localStorage.getItem('ro_socios_completos') === '1'; } catch (_) { return false; } })();
+  const nombreVer = (s, cls = '') => {
+    if (!s.primer_nombre || !s.primer_apellido) return `<b class="${cls}">${esc(s.nombre)}</b>`;
+    if (!completos) return `<b class="${cls}" title="${esc(s.nombre)}">${esc(`${s.nombre_usual || s.primer_nombre} ${s.apellido_usual || s.primer_apellido}`)}</b>`;
+    return `<span class="${cls}"><b class="d-block text-truncate">${esc([s.primer_nombre, s.segundo_nombre].filter(Boolean).join(' '))}</b><small class="d-block text-truncate text-body-secondary">${esc([s.primer_apellido, s.segundo_apellido].filter(Boolean).join(' '))}</small></span>`;
+  };
+  const tarjetaJunta = (s) => conWA(s, `<button type="button" class="ro-jcard" data-id="${s.id}">${RO_.avatar(s, 76)}${nombreVer(s)}<span class="cargo" title="${esc(DESC_CARGO[s.cargo] || '')}">${esc(s.cargo)}</span>${accesoBadge(s)}${s.activado ? '' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'}</button>`);
+  const tarjetaSocio = (s) => conWA(s, `<button type="button" class="ro-scard" data-id="${s.id}">${RO_.avatar(s, 44)}<span class="flex-grow-1 min-w-0">${nombreVer(s, 'd-block text-truncate')}<span class="d-flex align-items-center flex-wrap gap-2 mt-1"><span class="small text-body-secondary">${esc(RO_.TIPO[s.tipo_membresia] || '')}</span>${accesoBadge(s)}</span></span>${s.estado !== 'activo' ? C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo)) : s.activado && !invitable(s) ? '<i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</button>`);
 
   // Acceso a la app: Presidencia (owner) · Junta (admin, ve y edita todo) · Socio (staff, ve lo del club y lo suyo) · invitado · sin acceso
   const ROL = { owner: ['Acceso completo', 'bi-shield-fill-check', '#7c3aed'], admin: ['Junta', 'bi-shield-check', '#0284c7'], staff: ['Socio', 'bi-person-badge', '#16a34a'] };
@@ -202,7 +210,8 @@ DW.ready.then(async (me) => {
     const regla = (CHIPS.find((c) => c[0] === chip) || CHIPS[0])[2];
     view.querySelector('[data-chips]').innerHTML = CHIPS.map(([k, l, fn]) => { const n = f0.filter(fn).length; return n || k === chip || k === 'todos'
       ? `<button type="button" class="btn btn-sm rounded-pill ${k === chip ? 'btn-primary' : 'btn-light'}" data-chip="${k}">${l} <span class="badge rounded-pill ${k === chip ? 'text-bg-light' : 'text-bg-secondary'}">${n}</span></button>` : ''; }).join('')
-      + `<div class="btn-group btn-group-sm ms-auto" role="group" aria-label="Vista"><button type="button" class="btn ${vista === 'tarjetas' ? 'btn-primary' : 'btn-light'}" data-vista="tarjetas" title="Tarjetas"><i class="bi bi-grid-3x2-gap"></i></button><button type="button" class="btn ${vista === 'tabla' ? 'btn-primary' : 'btn-light'}" data-vista="tabla" title="Tabla"><i class="bi bi-table"></i></button></div>`;
+      + `<button type="button" class="btn btn-sm ${completos ? 'btn-primary' : 'btn-light'} ms-auto" data-completos aria-pressed="${completos}" title="Ver todos los nombres y apellidos"><i class="bi bi-person-lines-fill"></i><span class="d-none d-sm-inline ms-1">Nombres completos</span></button>`
+      + `<div class="btn-group btn-group-sm" role="group" aria-label="Vista"><button type="button" class="btn ${vista === 'tarjetas' ? 'btn-primary' : 'btn-light'}" data-vista="tarjetas" title="Tarjetas"><i class="bi bi-grid-3x2-gap"></i></button><button type="button" class="btn ${vista === 'tabla' ? 'btn-primary' : 'btn-light'}" data-vista="tabla" title="Tabla"><i class="bi bi-table"></i></button></div>`;
     const f = chip === 'todos' ? f0 : f0.filter(regla);
     const L = view.querySelector('[data-lista]');
     if (!rows.length) { L.innerHTML = window.App.empty('bi-people', 'Aún no hay socios. Crea la junta y los socios del club.'); return; }
@@ -210,7 +219,7 @@ DW.ready.then(async (me) => {
     if (vista === 'tabla') {
       const orden = [...f].sort((a, b) => (a.junta ? a.orden_cargo : 99) - (b.junta ? b.orden_cargo : 99) || a.nombre.localeCompare(b.nombre));
       L.innerHTML = `<div class="dw-card p-0 table-responsive"><table class="table dw-table align-middle mb-0"><thead><tr><th>Nombre</th><th>Cargo / tipo</th><th>Estado</th><th>Ingreso</th><th>Activación</th><th>My Rotary</th><th>Acceso</th></tr></thead><tbody>
-        ${orden.map((s) => `<tr data-id="${s.id}" style="cursor:pointer"><td><div class="d-flex align-items-center gap-2">${RO_.avatar(s, 30)}<b>${esc(s.nombre)}</b></div></td>
+        ${orden.map((s) => `<tr data-id="${s.id}" style="cursor:pointer"><td><div class="d-flex align-items-center gap-2">${RO_.avatar(s, 30)}${nombreVer(s)}</div></td>
           <td>${s.junta ? esc(s.cargo) : esc(RO_.TIPO[s.tipo_membresia] || '')}</td><td>${C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo))}</td>
           <td data-order="${esc(s.fecha_ingreso || '')}">${s.fecha_ingreso ? C.day(s.fecha_ingreso) : '—'}</td><td data-order="${esc(s.activado_at || '')}">${s.activado ? C.day(s.activado_at) : miembro(s) ? '<span class="badge text-bg-warning">Sin activar</span>' : '—'}</td>
           <td>${s.myrotary_id ? esc(s.myrotary_id) : '—'}</td><td>${accesoBadge(s)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -312,6 +321,7 @@ DW.ready.then(async (me) => {
   view.querySelector('[data-buscar] input').addEventListener('input', (e) => { filtro = e.target.value.trim(); pintarSocios(); });
   view.addEventListener('click', async (e) => {
     const ch = e.target.closest('[data-chip]'); if (ch) { chip = ch.dataset.chip; return pintarSocios(); }
+    if (e.target.closest('[data-completos]')) { completos = !completos; try { localStorage.setItem('ro_socios_completos', completos ? '1' : '0'); } catch (_) {} return pintarSocios(); }
     const vi = e.target.closest('[data-vista]'); if (vi) { vista = vi.dataset.vista; try { localStorage.setItem('ro_socios_vista', vista); } catch (_) {} return pintarSocios(); }
     const c = e.target.closest('[data-cert]'); if (c) return certificado({ id: c.dataset.cert });
     const a = e.target.closest('[data-activar]'); if (a) return activar(rows.find((s) => String(s.id) === a.dataset.activar));
