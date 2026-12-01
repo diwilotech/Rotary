@@ -181,9 +181,9 @@
     .ro-op.on{border-color:#198754;background:rgba(25,135,84,.07)}.ro-op.on>i{color:#198754}@media (max-width:480px){.ro-op{flex-wrap:wrap}.ro-op .btn{width:100%}}
     .ro-org{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.ro-org__p{padding:10px 12px;border-radius:12px;border:1px solid var(--bs-border-color);display:flex;flex-direction:column;gap:2px}
     .ro-org__p small{font-size:.74rem;color:var(--bs-secondary-color)}.ro-org__p b{font-size:1.1rem;font-variant-numeric:tabular-nums}.ro-org__p span{font-size:.72rem;font-weight:600}
-    .ro-wa-w{position:relative}.ro-wa{position:absolute;top:-7px;right:-7px;width:30px;height:30px;border-radius:50%;border:2px solid var(--bs-body-bg);background:#25D366;color:#fff;display:grid;place-items:center;font-size:.95rem;box-shadow:0 2px 6px rgba(0,0,0,.18);z-index:1}.ro-wa:hover{background:#1ebe5a}
-    .ro-wa-g{position:absolute;top:-8px;right:-6px;display:flex;gap:4px;z-index:1}.ro-wa-g .ro-wa{position:static}.ro-wa.mail{background:#17458F}.ro-wa.mail:hover{background:#123a78}
-    .ro-canal{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ro-canal__b{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 8px;border-radius:14px;border:2px solid var(--bs-border-color);background:var(--bs-body-bg);color:inherit;min-width:0}.ro-canal__b i{font-size:1.5rem;color:var(--c)}.ro-canal__b small{font-size:.72rem;color:var(--bs-secondary-color);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ro-canal__b.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 8%,transparent)}
+    .ro-wa-w{position:relative}.ro-wa-w>.ro-scard{padding-right:52px}.ro-wa{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;border:0;background:#25D366;color:#fff;display:grid;place-items:center;font-size:1rem;box-shadow:0 1px 4px rgba(0,0,0,.15);z-index:1}.ro-wa:hover{background:#1ebe5a}
+    .ro-wa-w>.ro-jcard+.ro-wa{top:10px;right:10px;transform:none}
+    .ro-canal{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ro-canal__b{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 8px;border-radius:14px;border:2px solid var(--bs-border-color);background:var(--bs-body-bg);color:inherit;min-width:0}.ro-canal__b i{font-size:1.5rem;color:var(--c)}.ro-canal__b small{font-size:.72rem;color:var(--bs-secondary-color);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ro-canal__b.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 8%,transparent)}.ro-canal__b:disabled{opacity:.55;cursor:not-allowed}
     .ro-contacto{display:flex;flex-wrap:wrap;gap:6px}.ro-contacto a{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;border:1px solid var(--bs-border-color);color:inherit;text-decoration:none;font-size:.86rem}.ro-contacto a i{color:var(--c)}.ro-contacto a:hover{border-color:var(--c)}
     .ro-org__p.ok{border-color:#198754;background:rgba(25,135,84,.07)}.ro-org__p.ok span{color:#157347}.ro-org__p.plan{background:rgba(var(--dw-p-rgb),.05)}.ro-org__p.full span{color:var(--bs-secondary-color)}@media (max-width:480px){.ro-pago{flex-direction:column;align-items:stretch}.ro-pago__qr{align-self:center}}</style>`);
   // Enlace PERSONAL de ingreso para un socio sin acceso, por WhatsApp o por correo (clubes@rotary.diwilo.com, plantilla del distrito).
@@ -194,9 +194,9 @@
     const { api, esc, toast, modal } = window.App;
     const { el, m } = modal(`<div class="modal-header border-0 pb-0"><h2 class="modal-title h5"><i class="bi bi-send me-1"></i>Invitar a la app${socio.nombre ? ` · ${esc(socio.nombre)}` : ''}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
       <div class="modal-body"><p class="small text-body-secondary">Le llega un enlace solo para esta persona: entra, confirma su nombre y su cédula, escribe su correo y crea su contraseña. Queda enlazada a su ficha.</p>
-        <div class="ro-canal" role="tablist" ${RO.correos ? '' : 'style="grid-template-columns:1fr"'}>
+        <div class="ro-canal" role="tablist">
           <button type="button" class="ro-canal__b" data-canal="whatsapp" style="--c:#25D366"><i class="bi bi-whatsapp"></i><b>WhatsApp</b><small>${socio.telefono ? esc(socio.telefono) : 'eliges el chat'}</small></button>
-          ${RO.correos ? `<button type="button" class="ro-canal__b" data-canal="correo" style="--c:#17458F"><i class="bi bi-envelope-at"></i><b>Correo</b><small>${socio.email ? esc(socio.email) : 'escribe su correo'}</small></button>` : ''}
+          <button type="button" class="ro-canal__b" data-canal="correo" style="--c:#17458F" ${RO.correos ? '' : 'disabled title="Muy pronto"'}><i class="bi bi-envelope-at"></i><b>Correo</b><small>${RO.correos ? (socio.email ? esc(socio.email) : 'escribe su correo') : 'Muy pronto'}</small></button>
         </div>
         <div data-paso class="mt-3"></div></div>`);
     const paso = el.querySelector('[data-paso]');
@@ -219,10 +219,13 @@
         api(`/api/socios/socios/${socio.id}/invitacion`, { method: 'POST', body: {} }).then((r) => {
           const tel = telWA(r.telefono), nombre = (r.nombre || '').split(' ')[0];
           const msg = `Hola ${nombre} 👋 Te invito a la app de ${club}. Entra a este enlace, confirma tu nombre, escribe tu correo y tu cédula, y crea tu contraseña: ${r.url}`;
-          paso.innerHTML = `<a class="btn btn-success w-100" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(msg)}"><i class="bi bi-whatsapp me-1"></i>${tel ? `Abrir su chat (${esc(r.telefono)})` : 'Abrir WhatsApp'}</a>
-            <div class="input-group input-group-sm mt-2"><input class="form-control" readonly value="${esc(r.url)}"><button class="btn btn-outline-secondary" data-c><i class="bi bi-clipboard"></i> Copiar</button></div>
-            <p class="small text-body-secondary mt-2 mb-0">${tel ? '' : 'No tiene celular en su ficha: WhatsApp te deja elegir el chat. '}Sirve una sola vez; si generas otro, este deja de servir.</p>`;
-          paso.querySelector('[data-c]').onclick = () => navigator.clipboard?.writeText(r.url).then(() => toast('Enlace copiado'));
+          paso.innerHTML = `<label class="form-label small mb-1">Mensaje (puedes ajustarlo)</label><textarea class="form-control" rows="5" data-msg>${esc(msg)}</textarea>
+            <div class="d-flex gap-2 mt-2"><button class="btn btn-outline-secondary flex-fill" data-c><i class="bi bi-clipboard me-1"></i>Copiar texto</button>
+              <a class="btn btn-success flex-fill" target="_blank" rel="noopener" data-w href="#"><i class="bi bi-whatsapp me-1"></i>${tel ? 'Enviar a su WhatsApp' : 'Enviar por WhatsApp'}</a></div>
+            <p class="small text-body-secondary mt-2 mb-0">${tel ? `Se abre el chat de ${esc(r.telefono)}. ` : 'No tiene celular en su ficha: WhatsApp te deja elegir el chat. '}El enlace sirve una sola vez; si generas otro, este deja de servir.</p>`;
+          const texto = () => paso.querySelector('[data-msg]').value;
+          paso.querySelector('[data-c]').onclick = () => navigator.clipboard?.writeText(texto()).then(() => toast('Texto copiado'), () => toast('No se pudo copiar', false));
+          paso.querySelector('[data-w]').onclick = (e) => { e.currentTarget.href = `https://wa.me/${tel}?text=${encodeURIComponent(texto())}`; };
           alListo?.();
         }).catch((x) => { paso.innerHTML = `<div class="alert alert-danger small mb-0">${esc(x.message)}</div>`; });
       }
