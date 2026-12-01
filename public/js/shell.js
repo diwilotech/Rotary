@@ -135,7 +135,7 @@
       return false;
     }
     if (EMBED) { document.body.classList.add('dw-embed'); notificar(); }
-    if (PANEL) { iniciarPanel(); bienvenida(me); }
+    if (PANEL) { iniciarPanel(); bienvenida(me); if (me.user.perfil_pendiente) setTimeout(completarPerfil, 1700); }
     return true;
   }
 
@@ -146,6 +146,39 @@
   }
 
   // Bienvenida con la marca (logo, nombre y lema): una vez por sesión, breve, se cierra sola o al tocarla
+  // Primer ingreso (se registró con el enlace): le pide foto, celular, profesión e Instagram. «Más tarde» lo vuelve a pedir en la próxima sesión.
+  async function completarPerfil() {
+    try { if (sessionStorage.getItem('dw_perfil') === '1') return; } catch (_) {}
+    const { modal, toast } = window.App;
+    let p; try { p = await api('/api/socios/mi-perfil'); } catch (_) { return; }
+    if (!p.pendiente) return;
+    const { el, m } = modal(`<div class="modal-header border-0 pb-0"><h2 class="modal-title h5"><i class="bi bi-person-check me-2" style="color:var(--dw-p)"></i>¡Bienvenido, ${esc(p.nombre)}!</h2></div>
+      <div class="modal-body"><p class="small text-body-secondary">Completa tu perfil para que el club te conozca. Lo puedes cambiar luego en <b>Mi carnet</b>.</p>
+        <div class="d-flex align-items-center gap-3 mb-3"><span class="ro-av d-grid" style="width:64px;height:64px;border-radius:50%;background:rgba(var(--dw-p-rgb),.12);place-items:center;overflow:hidden" data-av>${p.foto ? `<img src="/api/socios/foto/${p.id}?t=${Date.now()}" alt="" style="width:100%;height:100%;object-fit:cover">` : '<i class="bi bi-person fs-3" style="color:var(--dw-p)"></i>'}</span>
+          <button type="button" class="btn btn-light" data-foto><i class="bi bi-camera me-1"></i>${p.foto ? 'Cambiar foto' : 'Subir foto'}</button></div>
+        <div class="mb-2"><label class="form-label small mb-1">Celular (WhatsApp)</label><input class="form-control" data-k="telefono" type="tel" value="${esc(p.telefono || '')}"></div>
+        <div class="mb-2"><label class="form-label small mb-1">Profesión u ocupación</label><input class="form-control" data-k="profesion" value="${esc(p.profesion || '')}" placeholder="Ej: estudiante de derecho"></div>
+        <div><label class="form-label small mb-1">Instagram</label><input class="form-control" data-k="instagram" value="${esc(p.instagram || '')}" placeholder="@usuario"></div></div>
+      <div class="modal-footer"><button type="button" class="btn btn-light me-auto" data-luego>Más tarde</button><button type="button" class="btn btn-primary" data-guardar>Guardar</button></div>`, { backdrop: 'static' });
+    el.querySelector('[data-luego]').onclick = () => { try { sessionStorage.setItem('dw_perfil', '1'); } catch (_) {} m.hide(); };
+    el.querySelector('[data-foto]').onclick = () => {
+      const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*';
+      i.onchange = async () => {
+        const f = i.files[0]; if (!f) return;
+        const r = await fetch(`/api/lotuyo/foto?nombre=${encodeURIComponent(f.name)}`, { method: 'POST', credentials: 'same-origin', headers: { 'x-app': '1', 'content-type': 'application/octet-stream' }, body: f });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) return toast(d.error || 'No se pudo subir la foto', false);
+        el.querySelector('[data-av]').innerHTML = `<img src="${esc(d.foto)}" alt="" style="width:100%;height:100%;object-fit:cover">`; toast('Foto guardada');
+      };
+      i.click();
+    };
+    el.querySelector('[data-guardar]').onclick = async (e) => {
+      e.target.disabled = true;
+      try { await api('/api/socios/mi-perfil', { method: 'PUT', body: Object.fromEntries([...el.querySelectorAll('[data-k]')].map((x) => [x.dataset.k, x.value])) }); toast('¡Listo! Tu perfil quedó guardado'); m.hide(); }
+      catch (x) { toast(x.message, false); e.target.disabled = false; }
+    };
+  }
+
   async function bienvenida(me) {
     try { if (sessionStorage.getItem('dw_splash') === '1') return; sessionStorage.setItem('dw_splash', '1'); } catch (_) {}
     const el = document.createElement('div');

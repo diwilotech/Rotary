@@ -105,7 +105,7 @@ if (window.top !== window.self) window.top.location.replace('/');
     };
   }
 
-  // Enlace de registro del club: el socio crea su cuenta y entra directo a su club
+  // Enlace de registro del club (o personal): tres pasos — 1 nombre (por partes, con estrella para el principal) · 2 datos · 3 cuenta
   async function startRegistro(token) {
     const f = $('registro'), err = f.querySelector('[data-err]');
     show('registro');
@@ -115,33 +115,92 @@ if (window.top !== window.self) window.top.location.replace('/');
     }
     $('title').textContent = `Únete a ${info.club}`;
     $('sub').textContent = `Crea tu cuenta de socio · ${info.programa_nombre}`;
-    // Enlace personal (lo manda la junta por WhatsApp): ya viene su nombre; solo correo, confirmar nombre, cédula y contraseña
-    if (info.personal) {
+    f.querySelector('[data-yacuenta]').textContent = `¿Ya tienes cuenta en ${info.programa_nombre} (en otro club o en el distrito)? Usa tu correo y tu contraseña de siempre.`;
+    const usual = { nombre: '1', apellido: '1' };
+    if (info.personal) {   // enlace personal: ya viene su nombre, solo lo confirma
       $('title').textContent = `Hola, ${info.nombre.split(' ')[0]}`;
-      $('sub').textContent = `Entra a ${info.club}: confirma tu nombre, escribe tu correo y tu cédula, y crea tu contraseña.`;
-      f.nombre.value = info.nombre;
-      f.nombre.insertAdjacentHTML('beforebegin', '<label class="small text-body-secondary" style="margin:0 0 -6px">¿Este es tu nombre completo? Corrígelo si hace falta</label>');
-      for (const el of [f.telefono, f.fecha_nacimiento, f.fecha_nacimiento.previousElementSibling]) el.style.display = "none";
-      f.documento.placeholder = info.con_documento ? 'Tu cédula (la que tiene el club)' : 'Tu número de cédula';
-      f.documento.required = true;
+      $('sub').textContent = `Entra a ${info.club}: confirma tu nombre, tus datos y crea tu contraseña.`;
+      for (const k of ['primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido']) f[k].value = info.partes?.[k] || '';
+      f.documento.placeholder = info.con_documento ? 'Tu documento (el que tiene el club)' : 'Documento de identidad';
     }
     if (info.menores) f.querySelector('[data-adulto]').textContent = 'Soy mayor de edad o tengo la autorización de mi madre, padre o acudiente.';
-    mountTurnstile('registro');
+    f.fecha_nacimiento.max = new Date().toISOString().slice(0, 10);
+
+    const pintarStars = () => {
+      f.querySelectorAll('[data-star]').forEach((b) => { const on = usual[b.dataset.star] === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      const n = usual.nombre === '2' && f.segundo_nombre.value.trim() ? f.segundo_nombre.value : f.primer_nombre.value;
+      const ap = usual.apellido === '2' && f.segundo_apellido.value.trim() ? f.segundo_apellido.value : f.primer_apellido.value;
+      f.querySelector('[data-asi]').textContent = n.trim() && ap.trim() ? `Te verán como: ${n.trim()} ${ap.trim()}` : '';
+    };
+    f.querySelectorAll('[data-star]').forEach((b) => { b.onclick = () => {
+      if (b.dataset.v === '2' && !f[b.dataset.star === 'nombre' ? 'segundo_nombre' : 'segundo_apellido'].value.trim()) { err.textContent = `Escribe primero tu segundo ${b.dataset.star}`; return; }
+      err.textContent = ''; usual[b.dataset.star] = b.dataset.v; pintarStars(); }; });
+    f.querySelectorAll('[data-paso="1"] input').forEach((i) => i.addEventListener('input', () => {
+      if (!f.segundo_nombre.value.trim()) usual.nombre = '1'; if (!f.segundo_apellido.value.trim()) usual.apellido = '1'; pintarStars(); }));
+    pintarStars();
+
+    // Pasos: no se avanza sin lo obligatorio del paso actual
+    let paso = 1, traslado;
+    const valida = (n) => {
+      if (n === 1) { if (f.primer_nombre.value.trim().length < 2) return 'Escribe tu primer nombre'; if (f.primer_apellido.value.trim().length < 2) return 'Escribe tu primer apellido'; }
+      if (n === 2) { if (f.documento.value.replace(/\D/g, '').length < 5) return 'Escribe tu número de documento de identidad';
+        const d = f.fecha_nacimiento.value; if (!d || d > f.fecha_nacimiento.max || d < '1920-01-01') return 'Escribe tu fecha de nacimiento'; }
+      if (n === 3) { if (!f.email.value.includes('@')) return 'Escribe tu correo'; if (f.password.value.length < 8) return 'La contraseña debe tener al menos 8 caracteres';
+        if (f.password.value !== f.confirm.value) return 'Las contraseñas no coinciden'; if (!f.consent.checked || !f.adult.checked) return 'Para continuar, marca las dos autorizaciones'; }
+      return '';
+    };
+    const ir = (n) => {
+      paso = n; err.textContent = '';
+      f.querySelectorAll('[data-paso]').forEach((x) => { x.hidden = x.dataset.paso !== String(n); });
+      f.querySelectorAll('[data-ir]').forEach((b) => { const k = Number(b.dataset.ir); b.className = k === n ? 'on' : k < n ? 'ok' : ''; b.setAttribute('aria-selected', k === n); });
+      f.querySelector('[data-atras]').hidden = n === 1;
+      f.querySelector('[data-sig]').textContent = n === 3 ? 'Crear mi cuenta' : 'Siguiente';
+      if (n === 3) mountTurnstile('registro');
+      f.querySelector(`[data-paso="${n}"] input`)?.focus();
+    };
+    f.querySelectorAll('[data-ir]').forEach((b) => { b.onclick = () => { const n = Number(b.dataset.ir);
+      for (let k = 1; k < n; k++) { const m = valida(k); if (m) { ir(k); err.textContent = m; return; } } ir(n); }; });
+    f.querySelector('[data-atras]').onclick = () => ir(paso - 1);
+
+    const enviar = async () => {
+      const btn = f.querySelector('[data-sig]'); btn.disabled = true;
+      try {
+        await api(`/api/registro/${encodeURIComponent(token)}`, { method: 'POST', body: {
+          primer_nombre: f.primer_nombre.value, segundo_nombre: f.segundo_nombre.value, primer_apellido: f.primer_apellido.value, segundo_apellido: f.segundo_apellido.value,
+          nombre_usual: usual.nombre, apellido_usual: usual.apellido, email: f.email.value, telefono: f.telefono.value, documento: f.documento.value,
+          fecha_nacimiento: f.fecha_nacimiento.value, password: f.password.value, consent: true, adult: true, traslado, turnstile: tsToken('registro') } });
+        location.replace('/');
+      } catch (ex) {
+        tsReset('registro');
+        if (ex.code === 'TRASLADO') {   // ya es socio de otro club: ¿se pasa o queda en los dos?
+          f.querySelector('[data-traslado-t]').textContent = ex.message;
+          f.querySelector('[data-traslado]').hidden = false; f.querySelector('[data-nav]').hidden = true; f.querySelector('.dl-pasos').hidden = true;
+          f.querySelectorAll('[data-paso]').forEach((x) => { x.hidden = true; });
+          return;
+        }
+        if (traslado) {   // falló ya decidido el traslado: vuelve al paso 3 con el error
+          traslado = undefined; f.querySelector('[data-traslado]').hidden = true; f.querySelector('[data-nav]').hidden = false; f.querySelector('.dl-pasos').hidden = false;
+          f.querySelectorAll('[data-paso="3"] > *').forEach((x) => { x.style.display = ''; }); ir(3);
+        }
+        if (ex.code === 'DOC') ir(2);
+        err.textContent = ex.message;
+      } finally { btn.disabled = false; }
+    };
+    f.querySelectorAll('[data-tras]').forEach((b) => { b.onclick = async () => {
+      traslado = b.dataset.tras; f.querySelectorAll('[data-tras]').forEach((x) => { x.disabled = true; });
+      // El token de Turnstile se gasta en cada intento: espera uno nuevo (el widget queda en el paso 3, oculto)
+      f.querySelector('[data-paso="3"]').hidden = false; f.querySelectorAll('[data-paso="3"] > :not(.dl-ts)').forEach((x) => { x.style.display = 'none'; });
+      for (let i = 0; i < 40 && !tsToken('registro') && widgets.registro !== undefined; i++) await new Promise((r) => setTimeout(r, 250));
+      await enviar();
+      f.querySelectorAll('[data-tras]').forEach((x) => { x.disabled = false; });
+    }; });
     f.onsubmit = async (e) => {
       e.preventDefault();
-      err.textContent = '';
-      if (f.nombre.value.trim().length < 3) { err.textContent = 'Escribe tu nombre completo'; return; }
-      if (!f.email.value.includes('@')) { err.textContent = 'Escribe tu correo'; return; }
-      if (info.personal && f.documento.value.replace(/\D/g, '').length < 5) { err.textContent = 'Escribe tu número de cédula'; return; }
-      if (f.password.value.length < 8) { err.textContent = 'La contraseña debe tener al menos 8 caracteres'; return; }
-      if (f.password.value !== f.confirm.value) { err.textContent = 'Las contraseñas no coinciden'; return; }
-      if (!f.consent.checked || !f.adult.checked) { err.textContent = 'Para continuar, marca las dos autorizaciones'; return; }
-      try {
-        await api(`/api/registro/${encodeURIComponent(token)}`, { method: 'POST', body: { nombre: f.nombre.value, email: f.email.value, telefono: f.telefono.value, documento: f.documento.value,
-          fecha_nacimiento: f.fecha_nacimiento.value, password: f.password.value, consent: true, adult: true, turnstile: tsToken('registro') } });
-        location.replace('/');
-      } catch (ex) { err.textContent = ex.message; tsReset('registro'); }
+      const m = valida(paso); if (m) { err.textContent = m; return; }
+      if (paso < 3) return ir(paso + 1);
+      await enviar();
     };
+    ir(1);
   }
 
   $('invite').onsubmit = (e) => e.preventDefault(); // nunca se envía solo

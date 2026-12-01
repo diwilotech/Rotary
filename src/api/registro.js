@@ -2,15 +2,18 @@
 // Cada socio abre /unirse/<token>, escribe sus datos y crea su contraseña: queda con usuario y acceso de Socio (staff).
 //  · Si su correo ya está en la lista del club (ficha sin usuario), se enlaza a esa ficha; si no, entra como aspirante nuevo.
 //  · Si ya tiene cuenta en Diwilo (otro club o el distrito), entra con su contraseña de siempre y se le suma este club.
-// Solo guardamos el hash del token; cambiar el enlace invalida el anterior y apagarlo lo deja sin efecto.
+// Un solo enlace por club: se guarda (token y hash) para volver a mostrarlo siempre; cambiarlo invalida el anterior y apagarlo lo deja sin efecto.
+// Traslado: si quien se registra ya es socio de otro club, se le pregunta (código TRASLADO) y con traslado:'si' su ficha allá queda
+// inactiva con nota, sale de ese club y sus datos pasan a la ficha nueva. La presidencia (owner) no se puede trasladar sola.
 //   GET/POST/DELETE /api/socios/registro           (junta) ver · crear o cambiar · apagar el enlace
 //   GET  /api/registro/:token                     (público) datos del club para la página
 //   POST /api/socios/socios/:id/invitacion        (junta) enlace PERSONAL para un socio sin acceso (se manda por WhatsApp):
 //        abre la misma página, ya con su nombre; solo pone correo, confirma nombre, cédula y contraseña, y queda en SU ficha.
 //        Crear otro invalida el anterior; sirve una vez (al registrarse se borra).
-//   POST /api/registro/:token                     (público, con Turnstile) { nombre, email, telefono, documento, fecha_nacimiento, password, consent, adult, turnstile }
+//   POST /api/registro/:token                     (público, con Turnstile) { primer_nombre, segundo_nombre, primer_apellido, segundo_apellido,
+//        nombre_usual: 1|2, apellido_usual: 1|2, email, telefono, documento, fecha_nacimiento, password, consent, adult, traslado?: 'si'|'no', turnstile }
 import { json, readJson, HttpError } from '../lib/http.js';
-import { one, today, cast } from '../lib/crud.js';
+import { one, all, today, cast } from '../lib/crud.js';
 import { db, uuid } from '../lib/db.js';
 import { audit } from '../lib/audit.js';
 import { userByEmail, checkPassword, setPassword } from '../lib/auth.js';
@@ -36,8 +39,41 @@ async function socioDelToken(env, token) {
     LEFT JOIN ro_club_config k ON k.business_id = s.business_id WHERE s.invita_hash = ? AND b.archived_at IS NULL AND b.status = 'active'`, await sha(token));
 }
 const soloDigitos = (v) => String(v || '').replace(/\D/g, '');
+// Nombres por partes: «Juan Carlos Pérez Gómez»; nombre_usual / apellido_usual dicen cuál es el principal (1 o 2)
+const limpio = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) || null;
+function nombrePartes(b) {
+  const p = { primer_nombre: limpio(b.primer_nombre), segundo_nombre: limpio(b.segundo_nombre), primer_apellido: limpio(b.primer_apellido), segundo_apellido: limpio(b.segundo_apellido) };
+  if (!p.primer_nombre && b.nombre) {   // compatibilidad: nombre completo en un solo campo
+    const w = String(b.nombre).replace(/\s+/g, ' ').trim().split(' ');
+    Object.assign(p, w.length >= 4 ? { primer_nombre: w[0], segundo_nombre: w[1], primer_apellido: w[2], segundo_apellido: w.slice(3).join(' ') }
+      : w.length === 3 ? { primer_nombre: w[0], primer_apellido: w[1], segundo_apellido: w[2] } : { primer_nombre: w[0], primer_apellido: w[1] || null });
+  }
+  p.nombre_usual = String(b.nombre_usual) === '2' && p.segundo_nombre ? p.segundo_nombre : p.primer_nombre;
+  p.apellido_usual = String(b.apellido_usual) === '2' && p.segundo_apellido ? p.segundo_apellido : p.primer_apellido;
+  p.nombre = [p.primer_nombre, p.segundo_nombre, p.primer_apellido, p.segundo_apellido].filter(Boolean).join(' ').slice(0, 100);
+  return p;
+}
+const guardarNombre = (env, id, p) => env.DB.prepare(`UPDATE ro_socios SET nombre = ?, primer_nombre = ?, segundo_nombre = ?, primer_apellido = ?, segundo_apellido = ?, nombre_usual = ?, apellido_usual = ? WHERE id = ?`)
+  .bind(p.nombre, p.primer_nombre, p.segundo_nombre, p.primer_apellido, p.segundo_apellido, p.nombre_usual, p.apellido_usual, id).run();
+// Traslado: lo que ya tenía en el otro club pasa a la ficha nueva (sin pisar lo que ya tenga)
+const traerDatos = (env, id, o) => !o ? null : env.DB.prepare(`UPDATE ro_socios SET telefono = COALESCE(telefono, ?), profesion = COALESCE(profesion, ?), instagram = COALESCE(instagram, ?),
+  myrotary_id = COALESCE(myrotary_id, ?), myrotary_at = COALESCE(myrotary_at, ?) WHERE id = ?`).bind(o.telefono, o.profesion, o.instagram, o.myrotary_id, o.myrotary_at, id).run();
 
 export function routes(r) {
+  // Primer ingreso: el socio completa lo que falta de su perfil (celular, profesión, Instagram; la foto con su propio endpoint)
+  r.get('/api/socios/mi-perfil', 'tenant', async (c) => {
+    const s = await one(c.env, 'SELECT id, nombre, nombre_usual, telefono, profesion, instagram, foto_key, perfil_pendiente FROM ro_socios WHERE business_id = ? AND user_id = ?', c.businessId, c.session.user_id);
+    if (!s) throw new HttpError(404, 'Tu usuario no está enlazado a una ficha de socio', 'SIN_FICHA');
+    return json({ id: s.id, nombre: s.nombre_usual || s.nombre.split(' ')[0], telefono: s.telefono, profesion: s.profesion, instagram: s.instagram, foto: !!s.foto_key, pendiente: !!s.perfil_pendiente });
+  });
+  r.put('/api/socios/mi-perfil', 'tenant', async (c) => {
+    const b = await readJson(c.req), txt = (v, n) => String(v ?? '').trim().slice(0, n) || null;
+    const r0 = await c.env.DB.prepare(`UPDATE ro_socios SET telefono = COALESCE(?, telefono), profesion = COALESCE(?, profesion), instagram = COALESCE(?, instagram), perfil_pendiente = 0, updated_at = ?
+      WHERE business_id = ? AND user_id = ?`).bind(txt(b.telefono, 30), txt(b.profesion, 80), txt(b.instagram, 60)?.replace(/^@/, '') || null, Date.now(), c.businessId, c.session.user_id).run();
+    if (!r0.meta?.changes) throw new HttpError(404, 'Tu usuario no está enlazado a una ficha de socio', 'SIN_FICHA');
+    return json({ ok: true });
+  });
+
   r.post('/api/socios/socios/:id/invitacion', 'manager:socios', async (c) => {
     if (c.readOnly) throw new HttpError(402, 'El club está en solo lectura');
     const b = await readJson(c.req).catch(() => ({}));
@@ -64,19 +100,23 @@ export function routes(r) {
   });
 
   r.get('/api/socios/registro', 'manager:socios', async (c) => {
-    const k = await one(c.env, 'SELECT registro_hash, registro_at FROM ro_club_config WHERE business_id = ?', c.businessId);
-    return json({ activo: !!k?.registro_hash, desde: k?.registro_at || null });   // el enlace solo se ve al crearlo (guardamos el hash)
+    const k = await one(c.env, 'SELECT registro_hash, registro_token, registro_at FROM ro_club_config WHERE business_id = ?', c.businessId);
+    return json({ activo: !!k?.registro_hash, desde: k?.registro_at || null, url: k?.registro_hash && k.registro_token ? enlace(c, k.registro_token) : null });
   });
   r.post('/api/socios/registro', 'manager:socios', async (c) => {
     if (c.readOnly) throw new HttpError(402, 'El club está en solo lectura');
+    const b = await readJson(c.req).catch(() => ({}));
+    // Uno por club: si ya hay uno guardado se devuelve el mismo, salvo que pidan cambiarlo
+    const ya = await one(c.env, 'SELECT registro_hash, registro_token, registro_at FROM ro_club_config WHERE business_id = ?', c.businessId);
+    if (ya?.registro_hash && ya.registro_token && b.cambiar !== true) return json({ activo: true, desde: ya.registro_at, url: enlace(c, ya.registro_token) });
     const token = nuevoToken(), t = Date.now();
-    await c.env.DB.prepare('INSERT INTO ro_club_config (business_id, registro_hash, registro_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(business_id) DO UPDATE SET registro_hash = excluded.registro_hash, registro_at = excluded.registro_at, updated_at = excluded.updated_at')
-      .bind(c.businessId, await sha(token), t, t).run();
-    await audit(c, 'Creó un enlace de registro de socios (el anterior deja de servir)', { modulo: 'socios' });
+    await c.env.DB.prepare('INSERT INTO ro_club_config (business_id, registro_hash, registro_token, registro_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(business_id) DO UPDATE SET registro_hash = excluded.registro_hash, registro_token = excluded.registro_token, registro_at = excluded.registro_at, updated_at = excluded.updated_at')
+      .bind(c.businessId, await sha(token), token, t, t).run();
+    await audit(c, ya?.registro_hash ? 'Cambió el enlace de registro de socios (el anterior deja de servir)' : 'Creó el enlace de registro de socios', { modulo: 'socios' });
     return json({ activo: true, desde: t, url: enlace(c, token) });
   });
   r.delete('/api/socios/registro', 'manager:socios', async (c) => {
-    await c.env.DB.prepare('UPDATE ro_club_config SET registro_hash = NULL, updated_at = ? WHERE business_id = ?').bind(Date.now(), c.businessId).run();
+    await c.env.DB.prepare('UPDATE ro_club_config SET registro_hash = NULL, registro_token = NULL, updated_at = ? WHERE business_id = ?').bind(Date.now(), c.businessId).run();
     await audit(c, 'Apagó el enlace de registro de socios', { modulo: 'socios' });
     return json({ activo: false });
   });
@@ -88,7 +128,7 @@ export function routes(r) {
       if (!s || s.user_id) throw new HttpError(404, 'Este enlace de registro ya no sirve. Pide uno nuevo a la junta de tu club.', 'BAD_LINK');
       const p = programa(s.programa);
       // Solo el nombre (lo confirma) y si el club ya tiene su cédula; el correo y la cédula los escribe la persona
-      return json({ club: conSigla(s.name, p.id), programa: p.id, programa_nombre: p.nombre, menores: p.id === 'interact', personal: true, nombre: s.nombre, con_documento: !!soloDigitos(s.documento) });
+      return json({ club: conSigla(s.name, p.id), programa: p.id, programa_nombre: p.nombre, menores: p.id === 'interact', personal: true, nombre: s.nombre, partes: nombrePartes({ nombre: s.nombre }), con_documento: !!soloDigitos(s.documento) });
     }
     const p = programa(k.programa);
     return json({ club: conSigla(k.name, p.id), programa: p.id, programa_nombre: p.nombre, menores: p.id === 'interact' });
@@ -103,14 +143,17 @@ export function routes(r) {
       if (!personal || personal.user_id) throw new HttpError(404, 'Este enlace de registro ya no sirve. Pide uno nuevo a la junta de tu club.', 'BAD_LINK');
       k = { id: personal.business_id, name: personal.name, programa: personal.programa, es_distrito: personal.es_distrito };
       const doc = soloDigitos(b.documento);
-      if (doc.length < 5) throw new HttpError(400, 'Escribe tu número de cédula');
       if (soloDigitos(personal.documento) && soloDigitos(personal.documento) !== doc) throw new HttpError(400, 'La cédula no coincide con la que tiene registrada el club. Revísala o pídele a la junta que la corrija.', 'DOC');
     }
-    const nombre = cast('nombre', 'text', b.nombre), mail = cast('email', 'email', b.email);
+    const partes = nombrePartes(b), nombre = partes.nombre, mail = cast('email', 'email', b.email);
+    if (!partes.primer_nombre || !partes.primer_apellido) throw new HttpError(400, 'Escribe al menos tu primer nombre y tu primer apellido');
     if (!nombre || nombre.length < 3) throw new HttpError(400, 'Escribe tu nombre completo');
     if (!mail) throw new HttpError(400, 'Escribe tu correo');
+    if (soloDigitos(b.documento).length < 5) throw new HttpError(400, 'Escribe tu número de documento de identidad');
+    const nac = b.fecha_nacimiento ? cast('fecha_nacimiento', 'date', b.fecha_nacimiento) : null;
+    if (!nac || nac > today() || nac < '1920-01-01') throw new HttpError(400, 'Escribe tu fecha de nacimiento');
     if (b.consent !== true || b.adult !== true) throw new HttpError(400, 'Para continuar, autoriza el tratamiento de tus datos y confirma la mayoría de edad (o la autorización de tu acudiente)', 'CONSENT');
-    const datos = { telefono: cast('telefono', 'text', b.telefono), documento: cast('documento', 'text', b.documento), fecha_nacimiento: b.fecha_nacimiento ? cast('fecha_nacimiento', 'date', b.fecha_nacimiento) : null };
+    const datos = { telefono: cast('telefono', 'text', b.telefono), documento: cast('documento', 'text', b.documento), fecha_nacimiento: nac };
     const d = db(c.env), cx = { ...c, businessId: k.id };
 
     // La cuenta: si ya existe con contraseña, debe probar que es suya; si no, se crea (o se completa una invitada sin contraseña)
@@ -125,25 +168,53 @@ export function routes(r) {
       await d.run(`UPDATE users SET name = COALESCE(name, ?), consent_at = COALESCE(consent_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')), consent_version = COALESCE(consent_version, ?),
         adult_confirmed_at = COALESCE(adult_confirmed_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE id = ?`, nombre, POLICY_VERSION, user.id);
     }
+    // Traslado: ya es socio de otro club (no del distrito). Se pregunta primero; con «sí», su ficha allá queda inactiva y sale de ese club.
+    let previa = null;
+    if (!k.es_distrito) {
+      const otras = await all(c.env, `SELECT s.*, b.name club, m.role FROM ro_socios s JOIN businesses b ON b.id = s.business_id LEFT JOIN ro_club_config k ON k.business_id = s.business_id
+        LEFT JOIN memberships m ON m.business_id = s.business_id AND m.user_id = s.user_id
+        WHERE s.user_id = ? AND s.business_id <> ? AND s.estado IN ('activo', 'aspirante') AND COALESCE(k.es_distrito, 0) = 0 AND b.archived_at IS NULL`, user.id, k.id);
+      if (otras.length && !['si', 'no'].includes(b.traslado))
+        throw new HttpError(409, `Ya eres socio de ${otras.map((x) => x.club).join(', ')}. ¿Te pasas a ${k.name} o quedas en los dos clubes?`, 'TRASLADO');
+      if (otras.length && b.traslado === 'si') {
+        const dueno = otras.find((x) => x.role === 'owner');
+        if (dueno) throw new HttpError(409, `Tienes la presidencia de ${dueno.club}: primero pásasela a otro socio en Equipo y luego te trasladas.`, 'TRASLADO_OWNER');
+        const t = Date.now(), f = today();
+        for (const o of otras) {
+          await c.env.DB.prepare(`UPDATE ro_socios SET estado = 'inactivo', cargo = NULL, notas = TRIM(COALESCE(notas, '') || char(10) || ?), updated_at = ? WHERE id = ?`)
+            .bind(`Se trasladó a ${k.name} el ${f}.`, t, o.id).run();
+          await d.run('DELETE FROM memberships WHERE business_id = ? AND user_id = ?', o.business_id, user.id);
+          await audit({ ...c, businessId: o.business_id }, `${o.nombre} se trasladó a ${k.name}`, { modulo: 'socios', origen: 'registro' });
+        }
+        previa = otras[0];
+      }
+    }
     if (!(await d.first('SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ?', k.id, user.id))) await d.run("INSERT INTO memberships (user_id, business_id, role) VALUES (?, ?, 'staff')", user.id, k.id);
 
     // La ficha de socio: la suya si ya estaba (por usuario o por correo); si no, una nueva como aspirante
     if (personal) {
       // Enlace personal: siempre SU ficha (la que se le mandó), aunque el correo no estuviera
-      await c.env.DB.prepare(`UPDATE ro_socios SET user_id = ?, email = COALESCE(email, ?), documento = COALESCE(NULLIF(documento, ''), ?), invita_hash = NULL, updated_at = ? WHERE id = ?`)
-        .bind(user.id, mail, datos.documento, Date.now(), personal.id).run();
+      await c.env.DB.prepare(`UPDATE ro_socios SET user_id = ?, email = COALESCE(email, ?), documento = COALESCE(NULLIF(documento, ''), ?), fecha_nacimiento = COALESCE(fecha_nacimiento, ?),
+        invita_hash = NULL, perfil_pendiente = 1, updated_at = ? WHERE id = ?`).bind(user.id, mail, datos.documento, datos.fecha_nacimiento, Date.now(), personal.id).run();
+      await guardarNombre(c.env, personal.id, partes);
+      await traerDatos(c.env, personal.id, previa);
       await audit(cx, `${personal.nombre} entró a la app con su enlace personal`, { modulo: 'socios', origen: 'registro' });
     } else if (!k.es_distrito) {
       const t = Date.now();
       const ya = await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND user_id = ?', k.id, user.id)
         || await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND lower(email) = ? AND user_id IS NULL ORDER BY id LIMIT 1', k.id, mail);
       if (ya) {
-        await c.env.DB.prepare(`UPDATE ro_socios SET user_id = ?, telefono = COALESCE(telefono, ?), documento = COALESCE(documento, ?), fecha_nacimiento = COALESCE(fecha_nacimiento, ?), updated_at = ? WHERE id = ?`)
+        await c.env.DB.prepare(`UPDATE ro_socios SET user_id = ?, telefono = COALESCE(telefono, ?), documento = COALESCE(documento, ?), fecha_nacimiento = COALESCE(fecha_nacimiento, ?), perfil_pendiente = 1, updated_at = ? WHERE id = ?`)
           .bind(user.id, datos.telefono, datos.documento, datos.fecha_nacimiento, t, ya.id).run();
+        await guardarNombre(c.env, ya.id, partes);
+        await traerDatos(c.env, ya.id, previa);
         await audit(cx, `${nombre} se registró con el enlace del club (ficha existente)`, { modulo: 'socios', origen: 'registro' });
       } else {
-        await c.env.DB.prepare(`INSERT INTO ro_socios (business_id, user_id, nombre, email, telefono, documento, fecha_nacimiento, fecha_ingreso, tipo_membresia, estado, notas, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'aspirante', 'aspirante', 'Se registró con el enlace del club', ?, ?)`).bind(k.id, user.id, nombre, mail, datos.telefono, datos.documento, datos.fecha_nacimiento, today(), t, t).run();
+        const nuevo = await c.env.DB.prepare(`INSERT INTO ro_socios (business_id, user_id, nombre, email, telefono, documento, fecha_nacimiento, fecha_ingreso, tipo_membresia, estado, notas, perfil_pendiente, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'aspirante', 'aspirante', ?, 1, ?, ?)`).bind(k.id, user.id, nombre, mail, datos.telefono, datos.documento, datos.fecha_nacimiento, today(),
+          previa ? `Se registró con el enlace del club. Viene trasladado de ${previa.club}.` : 'Se registró con el enlace del club', t, t).run();
+        const id = nuevo.meta?.last_row_id;
+        if (id) { await guardarNombre(c.env, id, partes); await traerDatos(c.env, id, previa); }
         await audit(cx, `${nombre} se registró con el enlace del club (nuevo aspirante)`, { modulo: 'socios', origen: 'registro' });
       }
     }

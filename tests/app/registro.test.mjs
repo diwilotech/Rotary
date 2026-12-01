@@ -11,14 +11,20 @@ export default async function ({ check, client, newBusiness, TS_TOKEN, APP }) {
 
   // Socio nuevo: queda como aspirante con acceso de Socio y entra directo a su club
   const P = client(), mail = `nuevo${Date.now()}@ejemplo.com`;
-  const r1 = await P(`/api/registro/${token}`, { method: 'POST', body: { nombre: 'Pedro Nuevo', email: mail, telefono: '3001112233', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
+  const r1 = await P(`/api/registro/${token}`, { method: 'POST', body: { primer_nombre: 'Pedro', segundo_nombre: 'Pablo', primer_apellido: 'Nuevo', segundo_apellido: 'Ruiz', nombre_usual: 2, apellido_usual: 1, email: mail, telefono: '3001112233', documento: '1111222333', fecha_nacimiento: '1998-02-03', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
   const meP = await P('/api/me');
   const fichaP = (await K.app('/api/socios/socios')).data.rows?.find((s) => s.email === mail);
+  check('Registro: guarda el nombre por partes, el principal y pide completar el perfil', fichaP?.nombre === 'Pedro Pablo Nuevo Ruiz' && fichaP?.nombre_usual === 'Pablo' && fichaP?.apellido_usual === 'Nuevo' && meP.data.user?.perfil_pendiente === true, JSON.stringify(fichaP));
+  const mp = await P('/api/socios/mi-perfil', { method: 'PUT', body: { profesion: 'Ingeniero', instagram: '@pedro' } });
+  check('Registro: al completar el perfil ya no lo vuelve a pedir', mp.status === 200 && (await P('/api/me')).data.user.perfil_pendiente === false && (await P('/api/socios/mi-perfil')).data.instagram === 'pedro');
+  check('Registro: sin documento o sin fecha de nacimiento no se crea la cuenta (400)',
+    (await client()(`/api/registro/${token}`, { method: 'POST', body: { primer_nombre: 'Sin', primer_apellido: 'Doc', email: `sd${Date.now()}@ejemplo.com`, fecha_nacimiento: '1999-01-01', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } })).status === 400
+    && (await client()(`/api/registro/${token}`, { method: 'POST', body: { primer_nombre: 'Sin', primer_apellido: 'Fecha', email: `sf${Date.now()}@ejemplo.com`, documento: '123456', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } })).status === 400);
   check('Registro: un socio nuevo crea su cuenta, entra a su club como Socio y queda aspirante', r1.status === 200 && meP.data.business?.id === K.id && meP.data.role === 'staff' && fichaP?.estado === 'aspirante', JSON.stringify(r1.data));
 
   // Socio que ya estaba en la lista: se enlaza a su ficha (no se duplica)
   const L = client();
-  const r2 = await L(`/api/registro/${token}`, { method: 'POST', body: { nombre: 'Laura', email: lmail, password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
+  const r2 = await L(`/api/registro/${token}`, { method: 'POST', body: { primer_nombre: 'Laura', primer_apellido: 'Ya', segundo_apellido: 'Estaba', email: lmail, documento: '44556677', fecha_nacimiento: '2000-05-06', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
   const lauras = (await K.app('/api/socios/socios')).data.rows.filter((s) => (s.email || '').toLowerCase() === lmail);
   check('Registro: si su correo ya estaba en la lista, se enlaza a su ficha', r2.status === 200 && lauras.length === 1 && lauras[0].id === ya.data.id && !!lauras[0].user_id, JSON.stringify(lauras));
 
@@ -32,8 +38,10 @@ export default async function ({ check, client, newBusiness, TS_TOKEN, APP }) {
   check('Registro: un socio no puede crear el enlace (403)', (await P('/api/socios/registro', { method: 'POST' })).status === 403);
 
   // Cambiar el enlace invalida el anterior; apagarlo también
-  const g2 = await K.app('/api/socios/registro', { method: 'POST' });
-  check('Registro: un enlace nuevo deja sin efecto el anterior', (await client()(`/api/registro/${token}`)).status === 404 && g2.status === 200);
+  const gm = await K.app('/api/socios/registro', { method: 'POST' });
+  check('Registro: es uno por club y queda guardado (se vuelve a ver el mismo)', gm.data.url === g.data.url && (await K.app('/api/socios/registro')).data.url === g.data.url, JSON.stringify(gm.data));
+  const g2 = await K.app('/api/socios/registro', { method: 'POST', body: { cambiar: true } });
+  check('Registro: cambiarlo deja sin efecto el anterior', (await client()(`/api/registro/${token}`)).status === 404 && g2.status === 200 && g2.data.url !== g.data.url);
   await K.app('/api/socios/registro', { method: 'DELETE' });
   const t2 = /\/unirse\/([0-9a-f]{36})$/.exec(g2.data.url)[1];
   check('Registro: apagado, el enlace ya no sirve', (await client()(`/api/registro/${t2}`)).status === 404 && (await K.app('/api/socios/registro')).data.activo === false);
@@ -49,9 +57,9 @@ export default async function ({ check, client, newBusiness, TS_TOKEN, APP }) {
   check('Equipo: muestra los enlaces enviados que aún no entran', eqp.pendientes?.some((x) => x.id === mt.data.id), JSON.stringify(eqp.pendientes));
   check('Socios: el hash del enlace nunca sale en la lista', !(await K.app('/api/socios/socios')).data.rows.some((x) => 'invita_hash' in x));
   const mmail = `marta${Date.now()}@ejemplo.com`, MC = client();
-  const mal = await MC(`/api/registro/${tk}`, { method: 'POST', body: { nombre: 'Marta Sin Acceso', email: mmail, documento: '999999', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
+  const mal = await MC(`/api/registro/${tk}`, { method: 'POST', body: { nombre: 'Marta Sin Acceso', email: mmail, documento: '999999', fecha_nacimiento: '1997-07-07', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
   check('Invitación WhatsApp: con otra cédula no entra (400)', mal.status === 400 && mal.data.code === 'DOC', JSON.stringify(mal.data));
-  const bien = await MC(`/api/registro/${tk}`, { method: 'POST', body: { nombre: 'Marta Sin Acceso', email: mmail, documento: '1020304050', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
+  const bien = await MC(`/api/registro/${tk}`, { method: 'POST', body: { nombre: 'Marta Sin Acceso', email: mmail, documento: '1020304050', fecha_nacimiento: '1997-07-07', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
   const fm = (await K.app('/api/socios/socios')).data.rows.filter((x) => x.nombre === 'Marta Sin Acceso');
   check('Invitación WhatsApp: entra, queda en SU ficha con su correo y sin duplicarse', bien.status === 200 && fm.length === 1 && !!fm[0].user_id && fm[0].email === mmail && (await MC('/api/me')).data.business?.id === K.id, JSON.stringify(fm));
   check('Invitación WhatsApp: el enlace sirve una sola vez', (await client()(`/api/registro/${tk}`)).status === 404);
@@ -64,4 +72,20 @@ export default async function ({ check, client, newBusiness, TS_TOKEN, APP }) {
   const roles = Object.fromEntries((await K.app('/api/team')).data.users.map((u) => [u.id, u.role]));
   check('Presidencia: el propietario se la pasa a otro socio y queda como Junta', tp.status === 200 && roles[pid] === 'owner' && roles[yo] === 'admin', JSON.stringify({ tp: tp.data, roles }));
   check('Presidencia: quien la entregó ya no puede pasarla otra vez (403)', (await K.app(`/api/team/${pid}/presidencia`, { method: 'POST', body: {} })).status === 403);
+
+  // Traslado: ya es socio de otro club y se registra con el enlace de un club nuevo
+  const K2 = await newBusiness('Club Destino', { login: true });
+  const t3 = /\/unirse\/([0-9a-f]{36})$/.exec((await K2.app('/api/socios/registro', { method: 'POST' })).data.url)[1];
+  const LB = { primer_nombre: 'Laura', primer_apellido: 'Ya', segundo_apellido: 'Estaba', email: lmail, documento: '44556677', fecha_nacimiento: '2000-05-06', password: 'clave-segura-9', consent: true, adult: true };
+  const IP = { 'cf-connecting-ip': `10.77.${Date.now() % 250}.9` };   // otra IP: las pruebas de bloqueo de antes dejan la local en pausa
+  const L2 = client();
+  const q = await L2(`/api/registro/${t3}`, { method: 'POST', body: { ...LB, turnstile: TS_TOKEN }, headers: IP });
+  check('Traslado: si ya es socio de otro club, primero pregunta (409 TRASLADO)', q.status === 409 && q.data.code === 'TRASLADO' && q.data.error.includes('Club Registro'), JSON.stringify(q.data));
+  const si = await L2(`/api/registro/${t3}`, { method: 'POST', body: { ...LB, traslado: 'si', turnstile: TS_TOKEN }, headers: IP });
+  const vieja = (await K.app('/api/socios/socios')).data.rows.find((x) => x.id === ya.data.id);
+  const nueva = (await K2.app('/api/socios/socios')).data.rows.find((x) => (x.email || '').toLowerCase() === lmail);
+  const meL = (await L2('/api/me')).data;
+  check('Traslado: queda en el club nuevo, su ficha anterior inactiva y ya no entra al club viejo', si.status === 200 && vieja?.estado === 'inactivo' && /trasladó/.test(vieja?.notas || '') && !!nueva && meL.business?.id === K2.id && !meL.businesses.some((b) => b.id === K.id), JSON.stringify({ si: si.data, vieja, b: meL.businesses }));
+  const pr = await client()(`/api/registro/${t3}`, { method: 'POST', body: { primer_nombre: 'Pedro', primer_apellido: 'Nuevo', email: mail, documento: '1111222333', fecha_nacimiento: '1998-02-03', password: 'clave-segura-9', consent: true, adult: true, traslado: 'si', turnstile: TS_TOKEN }, headers: IP });
+  check('Traslado: la presidencia de un club no se puede trasladar sola (409)', pr.status === 409 && pr.data.code === 'TRASLADO_OWNER', JSON.stringify(pr.data));
 }

@@ -22,7 +22,7 @@ export function routes(r) {
     const dist = await distritoDe(c.env, c.businessId), bizs = await userBusinesses(c.env, s.user_id), et = await etiquetas(c.env, bizs);
     return json({
       app: APP,
-      user: { id: s.user_id, email: s.email, name: socio?.nombre || s.name, usuario: s.name },
+      user: { id: s.user_id, email: s.email, name: socio?.nombre || s.name, usuario: s.name, perfil_pendiente: !!socio?.perfil_pendiente },
       business: { id: c.businessId, name: s.business_name, etiqueta: conSigla(s.business_name, dist.programa), slug: s.business_slug, paidUntil: s.paid_until, readOnly: isExpired(s.paid_until) },
       role: c.role,
       correos: c.env.CORREOS_ACTIVOS === '1',   // correos del club (clubes@rotary.diwilo.com) prendidos

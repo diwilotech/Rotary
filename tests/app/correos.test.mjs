@@ -23,7 +23,7 @@ export default async function ({ check, newBusiness, client, TS_TOKEN }) {
   const inv = await K.app(`/api/socios/socios/${ana.id}/invitacion`, { method: 'POST', body: { canal: 'correo' } });
   check('Correos: la invitación de ingreso se manda por correo', inv.status === 200 && (inv.data.correo?.enviados === 1 || inv.data.correo?.sin_servicio === 1), JSON.stringify(inv.data));
   const tk = /\/unirse\/([0-9a-f]{36})$/.exec(inv.data.url || '')?.[1], A = client();
-  await A(`/api/registro/${tk}`, { method: 'POST', body: { nombre: 'Ana Correo', email: ana.email, documento: '55667788', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
+  await A(`/api/registro/${tk}`, { method: 'POST', body: { nombre: 'Ana Correo', email: ana.email, documento: '55667788', fecha_nacimiento: '1999-04-10', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
   const mis = await A('/api/socios/mis-correos');
   check('Correos: el socio ve sus avisos (la cuenta siempre llega)', mis.status === 200 && mis.data.categorias.find((x) => x.k === 'cuenta')?.fija && mis.data.categorias.every((x) => x.on), JSON.stringify(mis.data));
   const off = await A('/api/socios/mis-correos', { method: 'PUT', body: { on: { reuniones: false, cuenta: false } } });
