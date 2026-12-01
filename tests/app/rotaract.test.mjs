@@ -543,8 +543,22 @@ export default async function ({ check, newBusiness, newMember }) {
   tod = (await A.app('/api/cajas/proyectado')).data;
   const mov1 = (await A.app('/api/cajas/movimientos?f_categoria=Pines')).data.rows[0];
   check('Finanzas: pagar la deja pagada y queda en Movimientos con comprobante', pr1.status === 201 && cp1.status === 200 && tod.rubros.find((r) => r.categoria === 'Pines')?.estado === 'pagada' && mov1?.comprobante === true && mov1.concepto === 'Pines de socios', JSON.stringify(mov1));
-  check('Finanzas: categoría inventada se rechaza (400) y B no ve el valor de A', (await A.app('/api/cajas/rubros', { method: 'PUT', body: { categoria: 'Inventada', valor: 1 } })).status === 400
+  check('Finanzas: la cuota distrital no es inversión del club (400) y B no ve el valor de A', (await A.app('/api/cajas/rubros', { method: 'PUT', body: { categoria: 'Obligaciones RI y Distrito', valor: 1 } })).status === 400
     && !(await B.app('/api/cajas/proyectado')).data.rubros.some((r) => r.categoria === 'Pines' && r.valor));
+  /* Inversiones del club: nombre propio, cambiar nombre, quitar del año y preparar el año siguiente */
+  await A.app('/api/cajas/rubros', { method: 'PUT', body: { categoria: 'Kit de bienvenida', anio: anioR, valor: 30000 } });
+  const ren = await A.app('/api/cajas/rubros', { method: 'PUT', body: { categoria: 'Kit de socios', antes: 'Kit de bienvenida', anio: anioR, valor: 40000 } });
+  tod = (await A.app('/api/cajas/proyectado')).data;
+  check('Inversiones: con nombre propio y renombrar', ren.status === 200 && tod.rubros.some((r) => r.categoria === 'Kit de socios' && r.valor === 40000 && !r.distrito) && !tod.rubros.some((r) => r.categoria === 'Kit de bienvenida'));
+  check('Inversiones: lo del distrito va aparte (distrito: true)', tod.rubros.filter((r) => r.distrito).every((r) => ['Obligaciones RI y Distrito', 'Bonos distritales'].includes(r.categoria)));
+  const qd1 = await A.app(`/api/cajas/rubros?categoria=${encodeURIComponent('Kit de socios')}&anio=${anioR}`, { method: 'DELETE' });
+  const qd2 = await A.app(`/api/cajas/rubros?categoria=Pines&anio=${anioR}`, { method: 'DELETE' });
+  check('Inversiones: quitar del año (con pagos no: 409)', qd1.status === 200 && qd2.status === 409 && !(await A.app('/api/cajas/proyectado')).data.rubros.some((r) => r.categoria === 'Kit de socios'), `${qd1.status} ${qd2.status}`);
+  const na = await A.app(`/api/cajas/nuevo-anio?anio=${anioR + 1}`);
+  check('Año nuevo: trae las inversiones del año anterior y los proyectos abiertos', na.status === 200 && !na.data.listo && na.data.rubros.some((r) => r.categoria === 'Pines') && Array.isArray(na.data.proyectos), JSON.stringify(na.data).slice(0, 300));
+  const nap = await A.app('/api/cajas/nuevo-anio', { method: 'POST', body: { anio: anioR + 1, rubros: [{ categoria: 'Pines', valor: 60000 }], proyectos: [] } });
+  const nx = (await A.app(`/api/cajas/proyectado?anio=${anioR + 1}`)).data;
+  check('Año nuevo: guarda las inversiones del año', nap.status === 200 && nx.rubros.some((r) => r.categoria === 'Pines' && r.valor === 60000) && (await A.app(`/api/cajas/nuevo-anio?anio=${anioR + 1}`)).data.listo);
 
   /* Calendario del club (Inicio) */
   const calA = (await A.app(`/api/club/calendario?desde=${hoy}&hasta=${vence}`)).data.rows || [];

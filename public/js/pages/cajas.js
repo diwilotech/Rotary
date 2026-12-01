@@ -92,30 +92,79 @@ DW.ready.then(async (me) => {
      Movimientos). Arriba el total de obligaciones. La lista tiene alto fijo y se desplaza por dentro: la tarjeta no crece. */
   const OEST = { pagada: ['ok', 'Pagada'], pendiente: ['soon', 'Pendiente'], sin_valor: ['free', 'Sin valor'] };
   function pintarObligaciones() {
-    const top = view.querySelector('[data-otop]'), lista = view.querySelector('[data-olista]');
-    const menor = caja === 'menor' && !!pro;
+    const top = view.querySelector('[data-otop]'), lista = view.querySelector('[data-olista]'), dist = view.querySelector('[data-dist]');
+    const col = (k) => view.querySelector(`[data-col="${k}"]`), menor = caja === 'menor' && !!pro;
     view.querySelector('[data-cats-t]').hidden = menor; view.querySelector('[data-cats]').hidden = menor;
-    const dist = view.querySelector('[data-dist]');
-    if (!menor) { top.innerHTML = ''; lista.innerHTML = ''; dist.innerHTML = ''; dist.hidden = true; return; }
+    col('res').hidden = !menor; col('inv').className = menor ? 'col-lg-4' : 'col-12';
+    view.querySelector('[data-nuevo]').innerHTML = '';
+    if (!menor) { top.innerHTML = ''; lista.innerHTML = ''; dist.innerHTML = ''; col('dist').hidden = true; return; }
     const p = pro, pct = Math.round((p.pagado / (p.total_obligaciones || 1)) * 100);
-    top.innerHTML = `<div class="ro-h mt-0">Obligaciones · año rotario ${esc(p.nombre)}</div>
-      <div class="d-flex align-items-baseline gap-2 flex-wrap"><span class="ro-saldo" style="font-size:1.5rem">${C.money(p.total_obligaciones)}</span><span class="small text-body-secondary">en total · ${pct}% pagado</span></div>
+    const deDist = p.rubros.filter((r) => r.distrito), totDist = deDist.reduce((t, r) => t + r.valor, 0), totClub = p.total_obligaciones - totDist;
+    top.innerHTML = `<div class="ro-h mt-0">Obligaciones · ${esc(p.nombre)}</div>
+      <div class="d-flex align-items-baseline gap-2 flex-wrap"><span class="ro-saldo" style="font-size:1.6rem">${C.money(p.total_obligaciones)}</span><span class="small text-body-secondary">${pct}% pagado</span></div>
       ${C.meter(p.pagado, p.total_obligaciones || 1)}
       <div class="ro-ob mt-2"><div><span>Pagado</span><b>${C.money(p.pagado)}</b></div><div><span>Por pagar</span><b>${C.money(p.por_pagar)}</b></div><div><span>En caja</span><b>${C.money(p.saldo)}</b></div>
         <div class="${p.falta ? 'bad' : 'ok'}"><span>${p.falta ? 'Faltan' : 'Alcanza'}</span><b>${p.falta ? C.money(p.falta) : '<i class="bi bi-check-lg"></i>'}</b></div></div>
-      ${p.cuota_mes ? `<div class="small text-body-secondary mt-2"><i class="bi bi-people me-1"></i>Cuotas de socios proyectadas: ${C.money(p.cuota_mes)} al mes${p.meses_para_cubrir ? ` · cubren lo que falta en ${p.meses_para_cubrir} ${p.meses_para_cubrir === 1 ? 'mes' : 'meses'}` : ''}</div>` : ''}
-      <div class="ro-h">Inversión del club</div>`;
+      <div class="ro-split mt-2"><span><i class="bi bi-diagram-3"></i>Del distrito <b>${C.money(totDist)}</b></span><span><i class="bi bi-cup-hot"></i>Inversión del club <b>${C.money(totClub)}</b></span></div>
+      ${p.cuota_mes ? `<div class="small text-body-secondary mt-2"><i class="bi bi-people me-1"></i>Cuotas de socios: ${C.money(p.cuota_mes)} al mes${p.meses_para_cubrir ? ` · cubren lo que falta en ${p.meses_para_cubrir} ${p.meses_para_cubrir === 1 ? 'mes' : 'meses'}` : ''}</div>` : ''}`;
     const dd = delDistrito(p);
-    dist.hidden = false;
-    dist.innerHTML = `<div class="dw-card mb-3">${dd}<div data-myr></div></div>`;
-    myRotary(dist.querySelector('[data-myr]')).then(() => { if (!dd && !myr.length) dist.hidden = true; });
-    lista.innerHTML = `<div class="ro-rubros">${p.rubros.map((r) => `<div class="ro-rubro">
+    col('dist').hidden = false;
+    dist.innerHTML = `${dd || '<div class="ro-h mt-0"><i class="bi bi-diagram-3 me-1"></i>Del distrito</div>'}<div data-myr></div>`;
+    myRotary(dist.querySelector('[data-myr]')).then(() => { if (!dd && !myr.length) { col('dist').hidden = true; col('res').className = col('inv').className = 'col-lg-6'; } else col('res').className = col('inv').className = 'col-lg-4'; });
+    const inv = p.rubros.filter((r) => !r.distrito);
+    lista.innerHTML = `<div class="d-flex align-items-center gap-2 mb-2"><div class="ro-h m-0 flex-grow-1">Inversión del club</div>${W ? '<button class="btn btn-sm btn-link p-0" data-nanio title="Copiar del año anterior y decir qué proyectos siguen"><i class="bi bi-calendar-plus me-1"></i>Preparar año</button>' : ''}</div>
+      ${inv.length ? `<div class="ro-rubros">${inv.map((r) => `<div class="ro-rubro">
         <div class="d-flex align-items-center gap-2"><b class="flex-grow-1 text-truncate small" title="${esc(r.categoria)}">${esc(r.categoria)}</b>${C.chip(...OEST[r.estado])}</div>
-        <div class="d-flex justify-content-between small"><span>${C.money(r.pagado)}${r.valor ? ` de ${C.money(r.valor)}` : ' invertido'}</span>${r.valor_distrito ? `<span class="text-body-secondary" title="Cuota distrital">incl. distrito ${C.money(r.valor_distrito)}</span>` : ''}</div>
+        <div class="small">${C.money(r.pagado)}${r.valor ? ` de ${C.money(r.valor)}` : ' invertido'}</div>
         ${r.valor ? C.meter(r.pagado, r.valor) : ''}
         ${W ? `<div class="d-flex gap-1 mt-1"><button class="btn btn-sm btn-primary py-0" data-rpagar="${esc(r.categoria)}"><i class="bi bi-cash me-1"></i>Pagar</button>
-          <button class="btn btn-sm btn-light py-0" data-reditar="${esc(r.categoria)}"><i class="bi bi-pencil me-1"></i>Editar valor</button></div>` : ''}</div>`).join('')}</div>
-      ${W ? '<button class="btn btn-sm btn-link px-0" data-ragregar><i class="bi bi-plus-lg me-1"></i>Otra obligación</button>' : ''}`;
+          <button class="btn btn-sm btn-light py-0" data-reditar="${esc(r.categoria)}"><i class="bi bi-pencil me-1"></i>Editar</button></div>` : ''}</div>`).join('')}</div>`
+        : '<p class="small text-body-secondary mb-2">Sin inversiones este año. Agrega las que el club va a pagar (reconocimientos, camisetas, pines…).</p>'}
+      ${W ? '<button class="btn btn-sm btn-link px-0" data-ragregar><i class="bi bi-plus-lg me-1"></i>Nueva inversión</button>' : ''}`;
+    avisoNuevoAnio();
+  }
+  /* ---------- Empezar el año rotario: inversiones del año anterior + proyectos que siguen ---------- */
+  let nuevo = null;
+  const anioHoy = () => { const d = C.todayCo(); return +d.slice(0, 4) - (+d.slice(5, 7) < 7 ? 1 : 0); };
+  const noAhora = (a) => { try { return localStorage.getItem(`ro_nanio_${me.business.id}_${a}`) === '1'; } catch (_) { return false; } };
+  async function avisoNuevoAnio() {
+    if (!W || pro.anio < anioHoy() || noAhora(pro.anio)) return;
+    try { nuevo = await api(`/api/cajas/nuevo-anio?anio=${pro.anio}`); } catch { return; }
+    if (nuevo.listo || (!nuevo.rubros.length && !nuevo.proyectos.length) || caja !== 'menor') return;
+    view.querySelector('[data-nuevo]').innerHTML = `<div class="alert alert-info d-flex flex-wrap gap-2 align-items-center mb-3"><i class="bi bi-calendar-plus fs-5"></i>
+      <div class="flex-grow-1"><b>Año rotario ${esc(nuevo.nombre)}.</b> Trae las inversiones del club de ${esc(nuevo.anterior)} (con su valor) y cuéntanos qué proyectos siguen.</div>
+      <button class="btn btn-sm btn-primary" data-nanio>Preparar el año</button><button class="btn btn-sm btn-link" data-nanio-no>Ahora no</button></div>`;
+  }
+  async function prepararAnio() {
+    try { nuevo = await api(`/api/cajas/nuevo-anio?anio=${pro.anio}`); } catch (x) { return toast(x.message, false); }
+    const ya = new Set(pro.rubros.map((r) => r.categoria)), nombres = new Set(nuevo.rubros.map((r) => r.categoria));
+    const filas = [...nuevo.rubros.map((r) => ({ ...r, on: true })), ...nuevo.sugeridas.filter((x) => !nombres.has(x)).map((x) => ({ categoria: x, valor: 0, on: false }))]
+      .map((r) => ({ ...r, on: r.on && !ya.has(r.categoria) || false, ya: ya.has(r.categoria) }));
+    const fila = (r, i) => `<div class="ro-nfila"><input class="form-check-input" type="checkbox" data-i="${i}" ${r.on ? 'checked' : ''} ${r.ya ? 'disabled' : ''} id="nr${i}">
+      <label class="flex-grow-1 small" for="nr${i}">${esc(r.categoria)}${r.ya ? ' <span class="text-body-secondary">· ya está</span>' : ''}</label>
+      <input class="form-control form-control-sm" style="max-width:140px" inputmode="numeric" placeholder="Valor" data-v="${i}" value="${r.valor ? C.money(r.valor) : ''}" ${r.ya ? 'disabled' : ''}></div>`;
+    const EST = { propuesta: 'Propuesta', planeacion: 'Planeación', en_curso: 'En curso' };
+    const { el, m } = window.App.modal(`<div class="modal-header border-0 pb-0"><h2 class="modal-title h5">Preparar el año ${esc(nuevo.nombre)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+      <div class="modal-body"><style>.ro-nfila{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--bs-border-color)}</style>
+        <div class="ro-h mt-0">Inversiones del club</div><p class="small text-body-secondary">Marcadas = las del año ${esc(nuevo.anterior)}. Cambia el valor, desmarca las que no vas a usar o agrega otra. La cuota distrital y los bonos los pone el distrito.</p>
+        <div data-nfilas>${filas.map(fila).join('')}</div>
+        <div class="d-flex gap-2 mt-2"><input class="form-control form-control-sm" placeholder="Otra inversión (nombre)" data-otra><button type="button" class="btn btn-sm btn-outline-primary text-nowrap" data-otra-add><i class="bi bi-plus-lg"></i> Agregar</button></div>
+        ${nuevo.proyectos.length ? `<div class="ro-h">Proyectos abiertos</div><p class="small text-body-secondary">¿Siguen en el año ${esc(nuevo.nombre)}? Los que terminaron o se cancelaron se cierran (puedes reabrirlos en Impacto).</p>
+        ${nuevo.proyectos.map((p) => `<div class="ro-nfila"><span class="flex-grow-1 small"><b>${esc(p.nombre)}</b> <span class="text-body-secondary">· ${EST[p.estado] || p.estado}</span></span>
+          <select class="form-select form-select-sm" style="max-width:150px" data-p="${p.id}"><option value="sigue">Sigue</option><option value="finalizado">Terminó</option><option value="cancelado">Se canceló</option></select></div>`).join('')}` : ''}
+        <div class="small text-danger mt-2" data-err></div></div>
+      <div class="modal-footer border-0 pt-0"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button type="button" class="btn btn-primary" data-ok>Guardar el año</button></div>`, { size: 'modal-lg' });
+    el.querySelector('[data-otra-add]').onclick = () => {
+      const inp = el.querySelector('[data-otra]'), n = inp.value.trim(); if (!n) return;
+      filas.push({ categoria: n, valor: 0, on: true }); el.querySelector('[data-nfilas]').insertAdjacentHTML('beforeend', fila(filas.at(-1), filas.length - 1)); inp.value = '';
+    };
+    el.querySelector('[data-ok]').onclick = async () => {
+      const rubros = filas.map((r, i) => ({ r, i })).filter(({ i }) => el.querySelector(`[data-i="${i}"]`)?.checked && !filas[i].ya)
+        .map(({ r, i }) => ({ categoria: r.categoria, valor: Number(String(el.querySelector(`[data-v="${i}"]`).value).replace(/\D/g, '')) || 0 }));
+      const proyectos = [...el.querySelectorAll('[data-p]')].filter((s) => s.value !== 'sigue').map((s) => ({ id: Number(s.dataset.p), estado: s.value }));
+      try { const r = await api('/api/cajas/nuevo-anio', { method: 'POST', body: { anio: pro.anio, rubros, proyectos } }); m.hide();
+        toast(`Año listo: ${r.rubros} inversiones${r.cerrados ? ` · ${r.cerrados} proyectos cerrados` : ''}`); await resumen(); } catch (x) { el.querySelector('[data-err]').textContent = x.message; }
+    };
   }
   /* ---------- Pago a My Rotary: el club paga en My Rotary y sube aquí el comprobante; el distrito lo aprueba ---------- */
   const MYR_EST = { pendiente: ['soon', 'Sin comprobante'], enviado: ['soon', 'En revisión'], aprobado: ['ok', 'Aprobado'], rechazado: ['bad', 'Rechazado'] };
@@ -185,19 +234,22 @@ DW.ready.then(async (me) => {
   }
   const rub = (cat) => pro.rubros.find((r) => r.categoria === cat);
   async function editarValor(cat) {
-    const r = rub(cat) || { categoria: cat, valor: 0, valor_distrito: 0 };
-    const out = await C.form({ title: `Valor de «${cat}»`, fields: [{ k: 'valor', label: `Valor para el año ${pro.nombre}`, type: 'money', required: true,
-      hint: r.valor_distrito ? `Incluye la cuota distrital (${C.money(r.valor_distrito)}): súbelo para agregar más.` : 'Súbelo o bájalo cuando cambie lo que hay que pagar.' }], values: { valor: r.valor }, okText: 'Guardar' });
+    const r = rub(cat) || { categoria: cat, valor: 0 };
+    const out = await C.form({ title: `Editar «${cat}»`, fields: [{ k: 'categoria', label: 'Nombre', type: 'text', required: true, full: true, hint: 'si lo cambias, sus pagos del año pasan al nuevo nombre' },
+      { k: 'valor', label: `Valor para el año ${pro.nombre}`, type: 'money', hint: 'lo que el club piensa pagar' }], values: { categoria: cat, valor: r.valor || '' }, okText: 'Guardar',
+      onDelete: () => api(`/api/cajas/rubros?categoria=${encodeURIComponent(cat)}&anio=${pro.anio}`, { method: 'DELETE' }) });
+    if (out === 'deleted') { toast(`«${cat}» quitada de este año`); return resumen(); }
     if (!out) return;
-    try { await api('/api/cajas/rubros', { method: 'PUT', body: { categoria: cat, anio: pro.anio, valor: out.valor } }); toast('Valor actualizado'); await resumen(); } catch (x) { toast(x.message, false); }
+    try { await api('/api/cajas/rubros', { method: 'PUT', body: { categoria: out.categoria, antes: cat, anio: pro.anio, valor: out.valor || 0 } }); toast('Inversión actualizada'); await cargar(); } catch (x) { toast(x.message, false); }
   }
   async function agregar() {
     const usados = new Set(pro.rubros.map((r) => r.categoria));
-    const opciones = cat.categorias.menor.egreso.filter((x) => x !== 'Traslado' && !usados.has(x));
-    if (!opciones.length) return toast('Todas las categorías ya están en la lista', false);
-    const out = await C.form({ title: 'Otra obligación', fields: [{ k: 'categoria', label: 'Categoría', type: 'select', options: opciones.map((x) => [x, x]) }, { k: 'valor', label: `Valor para el año ${pro.nombre}`, type: 'money', required: true }], okText: 'Guardar' });
+    const opciones = cat.categorias.menor.egreso.filter((x) => !['Traslado', 'Obligaciones RI y Distrito', 'Bonos distritales'].includes(x) && !usados.has(x));
+    const out = await C.form({ title: 'Nueva inversión del club', fields: [{ k: 'categoria', label: 'Elige una', type: 'select', options: [['', '— Otra (escríbela abajo) —'], ...opciones.map((x) => [x, x])] },
+      { k: 'otra', label: 'U otra con este nombre', type: 'text' }, { k: 'valor', label: `Valor para el año ${pro.nombre}`, type: 'money' }], okText: 'Guardar' });
     if (!out) return;
-    try { await api('/api/cajas/rubros', { method: 'PUT', body: { categoria: out.categoria, anio: pro.anio, valor: out.valor } }); toast('Obligación agregada'); await resumen(); } catch (x) { toast(x.message, false); }
+    const nombre = out.otra || out.categoria; if (!nombre) return toast('Elige o escribe el nombre de la inversión', false);
+    try { await api('/api/cajas/rubros', { method: 'PUT', body: { categoria: nombre, anio: pro.anio, valor: out.valor || 0 } }); toast('Inversión agregada'); await resumen(); } catch (x) { toast(x.message, false); }
   }
   async function pagarRubro(cat) {
     const r = rub(cat);
@@ -255,19 +307,22 @@ DW.ready.then(async (me) => {
   view.innerHTML = `<style>.ro-modo-cajita>:not([data-cajita]):not(style){display:none!important}.ro-cajas{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));margin-bottom:16px}
     .ro-caja{display:grid;gap:4px;text-align:left;padding:16px;border-radius:16px;border:2px solid var(--bs-border-color);background:var(--bs-body-bg);color:inherit}
     .ro-caja.on{border-color:var(--dw-p);background:linear-gradient(160deg,rgba(var(--dw-p-rgb),.12),var(--bs-body-bg) 70%)}.ro-caja.on i{color:var(--dw-p)}.ro-saldo{font-size:1.8rem;font-weight:700;font-variant-numeric:tabular-nums}
-    .ro-dgrid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start}
+    .ro-dgrid{display:grid;gap:12px}.ro-split{display:grid;gap:4px;font-size:.82rem}.ro-split span{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--bs-border-color)}.ro-split b{margin-left:auto;font-variant-numeric:tabular-nums}.ro-split i{color:var(--dw-p)}.ro-dist .ro-op{flex-wrap:wrap}.ro-dist .ro-op .btn{width:100%}.ro-dist .ro-op__t{flex:1;min-width:0}
     .ro-dist{padding:14px;border-radius:14px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg)}
     .ro-plan{display:flex;gap:6px;overflow-x:auto}.ro-plan>span{flex:none;display:flex;flex-direction:column;align-items:center;min-width:74px;padding:6px;border-radius:10px;border:1px solid var(--bs-border-color);font-size:.72rem;position:relative}
     .ro-plan>span b{font-size:.95rem}.ro-plan>span small{font-weight:600}.ro-plan>span.ok{border-color:#198754;background:rgba(25,135,84,.08)}.ro-plan>span.bad{border-color:#dc3545;background:rgba(220,53,69,.06)}
     .ro-plan>span i{position:absolute;top:3px;right:5px;color:#198754}
-    .ro-rubros{display:grid;gap:8px;max-height:250px;overflow-y:auto;padding-right:4px}.ro-rubro{padding:8px 10px;border-radius:12px;border:1px solid var(--bs-border-color);background:rgba(var(--dw-p-rgb),.03)}
+    .ro-rubros{display:grid;gap:8px;max-height:420px;overflow-y:auto;padding-right:4px}.ro-rubro{padding:8px 10px;border-radius:12px;border:1px solid var(--bs-border-color);background:rgba(var(--dw-p-rgb),.03)}
     .ro-ob{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ro-ob>div{flex:1 1 calc(50% - 8px);min-width:110px;padding:10px 12px;border-radius:12px;background:rgba(var(--dw-p-rgb),.06)}.ro-ob>i{color:var(--bs-secondary-color)}
     .ro-ob span{display:block;font-size:.75rem;color:var(--bs-secondary-color)}.ro-ob b{font-size:1.25rem;font-variant-numeric:tabular-nums}
     .ro-ob .ok{background:rgba(25,135,84,.12)}.ro-ob .ok b{color:var(--bs-success)}.ro-ob .bad{background:rgba(220,53,69,.12)}.ro-ob .bad b{color:var(--bs-danger)}</style>
     <div class="ro-cajas" data-cajas></div><div data-revision></div>
-    <div class="row g-3 mb-3"><div class="col-lg-7"><div class="dw-card h-100"><div class="d-flex align-items-center gap-2 mb-2" data-flujo-t></div><div data-flujo></div><div class="small text-body-secondary mt-1" data-tot></div></div></div>
-      <div class="col-lg-5"><div class="dw-card h-100 d-flex flex-column"><div data-otop></div><div class="ro-h mt-0" data-cats-t>Inversión del club · año rotario</div><div data-cats></div><div data-olista></div></div></div></div>
-    <div data-dist hidden></div>
+    <div data-nuevo></div>
+    <div class="dw-card mb-3"><div class="d-flex align-items-center gap-2 mb-2" data-flujo-t></div><div data-flujo></div><div class="small text-body-secondary mt-1" data-tot></div></div>
+    <div class="row g-3 mb-3 align-items-start">
+      <div class="col-lg-4" data-col="res"><div class="dw-card" data-otop></div></div>
+      <div class="col-lg-4" data-col="dist" hidden><div class="dw-card" data-dist></div></div>
+      <div class="col-lg-4" data-col="inv"><div class="dw-card"><div class="ro-h mt-0" data-cats-t>Inversión del club · año rotario</div><div data-cats></div><div data-olista></div></div></div></div>
     <h2 class="h6 mb-2" data-tit></h2><div data-movs></div><div data-cajita></div>`;
   view.addEventListener('click', async (e) => {
     const y = e.target.closest('[data-ay]'); if (y) { anio += Number(y.dataset.ay); return resumen(); }
@@ -278,6 +333,8 @@ DW.ready.then(async (me) => {
     const ms = e.target.closest('[data-mysub]'); if (ms) return subirMyR(ms.dataset.mysub);
     const re = e.target.closest('[data-reditar]'); if (re) return editarValor(re.dataset.reditar);
     if (e.target.closest('[data-ragregar]')) return agregar();
+    if (e.target.closest('[data-nanio]')) return prepararAnio();
+    if (e.target.closest('[data-nanio-no]')) { try { localStorage.setItem(`ro_nanio_${me.business.id}_${pro.anio}`, '1'); } catch (_) {} view.querySelector('[data-nuevo]').innerHTML = ''; return; }
     const b = e.target.closest('[data-caja]'); if (!b || b.dataset.caja === caja) return;
     history.replaceState(null, '', `#${b.dataset.caja}`);
     nav?.querySelectorAll('a').forEach((x) => x.classList.toggle('on', x.dataset.club === b.dataset.caja));

@@ -262,15 +262,21 @@ export async function rubros(env, bid, anio) {
     obligacionesClub(env, bid, { anio }),
     bonosClub(env, bid, { anio }),
   ]);
-  const distTotal = dist.reduce((t, o) => t + o.total, 0), bonosTotal = bonos.reduce((t, o) => t + o.total, 0);
-  const cats = [...new Set([...RUBROS(), ...gasto.map((g) => g.categoria).filter((c) => c !== 'Traslado')])];
-  return cats.map((categoria) => {
-    const club = valores.find((v) => v.categoria === categoria)?.monto || 0, distrito = categoria === RUBRO_DISTRITO ? distTotal : categoria === RUBRO_BONOS ? bonosTotal : 0;
-    const valor = club + distrito, pagado = gasto.find((g) => g.categoria === categoria)?.total || 0;
-    return { categoria, valor, valor_club: club, valor_distrito: distrito, pagado, saldo: Math.max(0, valor - pagado),
-      estado: !valor ? 'sin_valor' : pagado >= valor ? 'pagada' : 'pendiente', cuotas_distritales: categoria === RUBRO_DISTRITO ? dist : undefined, bonos: categoria === RUBRO_BONOS ? bonos : undefined };
-  }).filter((r) => r.valor || r.pagado || r.categoria === RUBRO_DISTRITO || (r.categoria === RUBRO_BONOS && r.bonos.length))
-    .sort((a, b) => b.valor - a.valor || b.pagado - a.pagado);
+  // Lo del distrito (cuota distrital y bonos) sale SOLO de lo que pone el distrito y de los pagos enlazados a cada cobro:
+  // va en «Del distrito» (distrito: true), no en «Inversión del club». Las inversiones del club = el resto de rubros.
+  const sum = (xs, k) => xs.reduce((t, o) => t + (o[k] || 0), 0);
+  const delDistrito = [
+    { categoria: RUBRO_DISTRITO, valor: sum(dist, 'total'), pagado: sum(dist, 'pagado'), cuotas_distritales: dist },
+    { categoria: RUBRO_BONOS, valor: sum(bonos, 'total'), pagado: sum(bonos, 'pagado'), bonos },
+  ].filter((r) => r.categoria === RUBRO_DISTRITO || r.valor || r.pagado).map((r) => ({ ...r, distrito: true, valor_club: 0, valor_distrito: r.valor, saldo: Math.max(0, r.valor - r.pagado), estado: !r.valor ? 'sin_valor' : r.pagado >= r.valor ? 'pagada' : 'pendiente' }));
+  const fuera = new Set(['Traslado', RUBRO_DISTRITO, RUBRO_BONOS]);
+  const cats = [...new Set([...valores.map((v) => v.categoria), ...gasto.map((g) => g.categoria)])].filter((c) => !fuera.has(c));
+  const club = cats.map((categoria) => {
+    const v = valores.find((x) => x.categoria === categoria), valor = v?.monto || 0, pagado = gasto.find((g) => g.categoria === categoria)?.total || 0;
+    return { categoria, valor, valor_club: valor, valor_distrito: 0, pagado, saldo: Math.max(0, valor - pagado), propio: !!v,
+      estado: !valor ? 'sin_valor' : pagado >= valor ? 'pagada' : 'pendiente' };
+  }).sort((a, b) => b.valor - a.valor || b.pagado - a.pagado);
+  return [...delDistrito, ...club];
 }
 
 // Obligaciones frente a la Caja menor y lo proyectado por mes: cuotas que deben pagar los socios contra lo que falta pagar

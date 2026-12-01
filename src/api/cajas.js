@@ -117,23 +117,75 @@ export function routes(r) {
   // Obligaciones = rubros de «¿En qué se gasta?»: editar el valor del año y pagar (egreso de la Caja menor con esa categoría;
   // en «Obligaciones RI y Distrito» el pago se aplica a la cuota distrital pendiente más vieja). El comprobante se sube después
   // al movimiento creado (/api/cajas/movimientos/:id/comprobante).
-  const rubro = (v) => { const x = cast('categoria', 'text', v); if (!RUBROS().includes(x)) throw new HttpError(400, 'Categoría no válida'); return x; };
-  r.put('/api/cajas/rubros', `manager:${MOD}`, async (c) => {
-    const b = await readJson(c.req), categoria = rubro(b.categoria), anio = Number(b.anio) || anioRotarioDe(today());
-    if (anio < 2000 || anio > 2100) throw new HttpError(400, 'Año rotario no válido');
-    let valor = cast('valor', 'money', b.valor) || 0;
-    // En el rubro del distrito el valor incluye la cuota distrital: el club solo guarda lo que agrega encima
-    if (categoria === RUBRO_DISTRITO) valor = Math.max(0, valor - (await obligacionesClub(c.env, c.businessId, { anio })).reduce((t, o) => t + o.total, 0));
-    if (categoria === RUBRO_BONOS) valor = Math.max(0, valor - (await bonosClub(c.env, c.businessId, { anio })).reduce((t, o) => t + o.total, 0));
+  // Inversiones del club: cualquier nombre (las sugeridas son RUBROS()), menos Traslado y lo del distrito (va en «Del distrito»)
+  const rubro = (v) => {
+    const x = String(cast('categoria', 'text', v) || '').replace(/\s+/g, ' ').trim();
+    if (!x || x.length > 60 || x === 'Traslado') throw new HttpError(400, 'Escribe un nombre para la inversión (máx. 60 letras)');
+    if (x === RUBRO_DISTRITO || x === RUBRO_BONOS) throw new HttpError(400, 'La cuota distrital y los bonos los pone el distrito: se pagan en «Del distrito»');
+    return x;
+  };
+  const anioDe = (v) => { const a = Number(v) || anioRotarioDe(today()); if (a < 2000 || a > 2100) throw new HttpError(400, 'Año rotario no válido'); return a; };
+  async function ponerRubro(c, categoria, anio, valor) {
     const fin = finDeAnio(anio), t = Date.now();
     const ya = await one(c.env, 'SELECT id FROM ro_obligaciones WHERE business_id = ? AND categoria = ? AND vence = ?', c.businessId, categoria, fin);
     if (ya) await c.env.DB.prepare('UPDATE ro_obligaciones SET monto = ?, updated_at = ? WHERE id = ?').bind(valor, t, ya.id).run();
     else await c.env.DB.prepare('INSERT INTO ro_obligaciones (business_id, categoria, nombre, monto, vence, creado_por, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(c.businessId, categoria, categoria, valor, fin, c.session.user_id, t, t).run();
+  }
+  r.put('/api/cajas/rubros', `manager:${MOD}`, async (c) => {
+    const b = await readJson(c.req), categoria = rubro(b.categoria), anio = anioDe(b.anio);
+    const valor = Math.max(0, cast('valor', 'money', b.valor) || 0);
+    const antes = b.antes ? rubro(b.antes) : null;   // cambiar el nombre: pasa el valor y los pagos del año a la nueva
+    if (antes && antes !== categoria) {
+      const fin = finDeAnio(anio);
+      await c.env.DB.prepare('DELETE FROM ro_obligaciones WHERE business_id = ? AND categoria = ? AND vence = ?').bind(c.businessId, antes, fin).run();
+      await c.env.DB.prepare("UPDATE ro_movimientos SET categoria = ?, updated_at = ? WHERE business_id = ? AND caja = 'menor' AND tipo = 'egreso' AND categoria = ? AND fecha >= ? AND fecha < ?")
+        .bind(categoria, Date.now(), c.businessId, antes, `${anio}-07-01`, `${anio + 1}-07-01`).run();
+    }
+    await ponerRubro(c, categoria, anio, valor);
     await audit(c, `Puso el valor de «${categoria}» en ${valor}`, { modulo: MOD });
     return json({ ok: true });
   });
+  // Quitar una inversión del año (no se usa en ese periodo). Con pagos en el año no se puede: primero muévelos o bórralos.
+  r.delete('/api/cajas/rubros', `manager:${MOD}`, async (c) => {
+    const categoria = rubro(c.url.searchParams.get('categoria')), anio = anioDe(c.url.searchParams.get('anio'));
+    const p = await one(c.env, "SELECT COUNT(*) n FROM ro_movimientos WHERE business_id = ? AND caja = 'menor' AND tipo = 'egreso' AND categoria = ? AND fecha >= ? AND fecha < ?", c.businessId, categoria, `${anio}-07-01`, `${anio + 1}-07-01`);
+    if (p?.n) throw new HttpError(409, `«${categoria}» tiene ${p.n} pago${p.n > 1 ? 's' : ''} este año: cámbiale la categoría o bórralo en Movimientos, o ponle otro nombre`);
+    await c.env.DB.prepare('DELETE FROM ro_obligaciones WHERE business_id = ? AND categoria = ? AND vence = ?').bind(c.businessId, categoria, finDeAnio(anio)).run();
+    await audit(c, `Quitó «${categoria}» de las inversiones del año ${anio}-${anio + 1}`, { modulo: MOD });
+    return json({ ok: true });
+  });
+
+  // Empezar el año rotario: copiar las inversiones del club del año anterior (con su valor, editable) y decir qué proyectos siguen.
+  const ABIERTOS = "('propuesta', 'planeacion', 'en_curso')";
+  r.get('/api/cajas/nuevo-anio', `manager:${MOD}`, async (c) => {
+    const anio = anioDe(c.url.searchParams.get('anio'));
+    const [ya, ant, proys] = await Promise.all([
+      one(c.env, 'SELECT COUNT(*) n FROM ro_obligaciones WHERE business_id = ? AND vence = ? AND categoria NOT IN (?, ?)', c.businessId, finDeAnio(anio), RUBRO_DISTRITO, RUBRO_BONOS),
+      all(c.env, `SELECT categoria, MAX(monto) valor FROM ro_obligaciones WHERE business_id = ? AND vence = ? AND categoria NOT IN (?, ?) GROUP BY categoria
+        UNION SELECT categoria, 0 FROM ro_movimientos WHERE business_id = ? AND caja = 'menor' AND tipo = 'egreso' AND traslado IS NULL AND categoria IS NOT NULL AND categoria NOT IN ('Traslado', ?, ?) AND fecha >= ? AND fecha < ?
+          AND categoria NOT IN (SELECT categoria FROM ro_obligaciones WHERE business_id = ? AND vence = ?)`,
+        c.businessId, finDeAnio(anio - 1), RUBRO_DISTRITO, RUBRO_BONOS, c.businessId, RUBRO_DISTRITO, RUBRO_BONOS, `${anio - 1}-07-01`, `${anio}-07-01`, c.businessId, finDeAnio(anio - 1)),
+      all(c.env, `SELECT id, nombre, estado FROM ro_proyectos WHERE business_id = ? AND estado IN ${ABIERTOS} ORDER BY nombre`, c.businessId),
+    ]);
+    return json({ anio, nombre: `${anio}-${anio + 1}`, anterior: `${anio - 1}-${anio}`, listo: !!ya?.n, rubros: ant, proyectos: proys, sugeridas: RUBROS().filter((x) => x !== RUBRO_DISTRITO && x !== RUBRO_BONOS) });
+  });
+  r.post('/api/cajas/nuevo-anio', `manager:${MOD}`, async (c) => {
+    const b = await readJson(c.req), anio = anioDe(b.anio);
+    const rs = Array.isArray(b.rubros) ? b.rubros.slice(0, 40) : [], ps = Array.isArray(b.proyectos) ? b.proyectos.slice(0, 200) : [];
+    for (const x of rs) await ponerRubro(c, rubro(x.categoria), anio, Math.max(0, cast('valor', 'money', x.valor) || 0));
+    let cerrados = 0;
+    for (const x of ps) {
+      if (!['finalizado', 'cancelado'].includes(x.estado)) continue;
+      const res = await c.env.DB.prepare(`UPDATE ro_proyectos SET estado = ?, fecha_fin = COALESCE(fecha_fin, ?), updated_at = ? WHERE id = ? AND business_id = ? AND estado IN ${ABIERTOS}`)
+        .bind(x.estado, `${anio}-06-30`, Date.now(), Number(x.id) || 0, c.businessId).run();
+      cerrados += res.meta.changes || 0;
+    }
+    await audit(c, `Preparó el año rotario ${anio}-${anio + 1}: ${rs.length} inversiones${cerrados ? `, ${cerrados} proyectos cerrados` : ''}`, { modulo: MOD });
+    return json({ ok: true, rubros: rs.length, cerrados });
+  });
+
   r.post('/api/cajas/rubros/pagar', `manager:${MOD}`, async (c) => {
-    const b = await readJson(c.req), categoria = rubro(b.categoria);
+    const b = await readJson(c.req), categoria = [RUBRO_DISTRITO, RUBRO_BONOS].includes(b.categoria) ? b.categoria : rubro(b.categoria);
     const monto = cast('monto', 'money', b.monto), fecha = cast('fecha', 'date', b.fecha || today()), concepto = cast('concepto', 'text', b.concepto) || categoria;
     if (!(monto > 0)) throw new HttpError(400, 'El monto debe ser mayor que cero');
     let distrital = null;
