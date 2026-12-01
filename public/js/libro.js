@@ -4,7 +4,7 @@
 //   RO.libro({ el, fijo: { caja: 'menor' } | { cuotas: '1' }, nuevo, campos(row), defaults(), tipo, onChanged })
 (() => {
   const METODOS = [['transferencia', 'Transferencia'], ['nequi', 'Nequi'], ['daviplata', 'Daviplata'], ['efectivo', 'Efectivo'], ['bre-b', 'Bre-B'], ['otro', 'Otro']];
-  const ANT = /\s*comprobante en el sistema anterior:\s*(\S+)/i;   // comprobante que quedó en el sistema anterior
+  const ANT = /\s*comprobante en el sistema anterior:\s*(\S+)/i;   // texto viejo de la importación: no se muestra
   const notas = (o) => String(o || '').replace(ANT, '').replace(/\s*·\s*$/, '').trim();
   // Los 12 meses del año rotario en curso (julio a junio) para el filtro
   const mesesAnio = (C) => {
@@ -54,7 +54,7 @@
           return m.anulado_at ? `<s class="text-body-secondary">${v}</s>` : `<b class="${m.tipo === 'egreso' ? 'text-danger' : 'text-success'}">${v}</b>`; } }],
       // Mismas acciones en todas las filas, vengan de una caja o de una cuota
       rowActions: (m) => `${m.comprobante ? `<a class="btn btn-sm btn-light" href="/api/cajas/movimientos/${m.id}/comprobante" target="_blank" rel="noopener" title="Ver comprobante"><i class="bi bi-paperclip"></i></a>`
-          : ANT.test(m.observaciones || '') ? `<span class="badge text-bg-light border" title="${esc(ANT.exec(m.observaciones)[1])}"><i class="bi bi-archive me-1"></i>Sistema anterior</span>` : ''}${!W ? ''
+          : ''}${!W ? ''
           : m.anulado_at ? ` <button class="btn btn-sm btn-outline-success" data-act="reactivar" title="Reactivar: vuelve a contar"><i class="bi bi-arrow-counterclockwise me-1"></i>Reactivar</button>`
           : ` <button class="btn btn-sm btn-light" data-act="subir" title="${m.comprobante ? 'Cambiar' : 'Subir'} comprobante"><i class="bi bi-upload"></i></button> <button class="btn btn-sm btn-light" data-act="editar" title="Editar y notas"><i class="bi bi-pencil"></i></button> <button class="btn btn-sm btn-light text-danger" data-act="anular" title="Anular (tachar): no se dio"><i class="bi bi-slash-circle"></i></button>`}`,
       onRow: (m) => { if (!W) return false; if (m.anulado_at) { toast('Está anulado: reactívalo para editarlo', false); return false; } if (m.pago_id) { editarCuota(m); return false; } return true; },

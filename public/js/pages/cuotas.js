@@ -84,7 +84,7 @@ DW.ready.then(async (me) => {
     } catch (x) { toast(x.message, false); }
   }
 
-  // Comprobante que quedó en el sistema anterior: el texto «Comprobante en el sistema anterior: pagos/…» va como etiqueta, no como texto largo
+  // Texto viejo de la importación («Comprobante en el sistema anterior: …»): no se muestra
   const ANT = /\s*comprobante en el sistema anterior:\s*(\S+)/i;
   const obsLimpia = (o) => String(o || '').replace(ANT, '').replace(/\s*·\s*$/, '').trim();
   const mesHoy = C.todayCo().slice(0, 7);
