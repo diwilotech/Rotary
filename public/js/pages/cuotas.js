@@ -1,5 +1,6 @@
 // Cuotas: arriba la cartera (cómo va cada socio) y abajo los ingresos de esas cuotas con su comprobante.
 // Los pagos que reportan los socios desde «Lo tuyo» llegan pendientes; al verificarlos entran a la Caja menor.
+// Los ingresos de cuotas son la lista común del libro (public/js/libro.js): la misma de Finanzas, filtrada a cuotas.
 DW.ready.then(async (me) => {
   if (!me.pageAllowed) return;
   const { api, esc, toast, modal } = window.App;
@@ -7,9 +8,8 @@ DW.ready.then(async (me) => {
   const view = document.querySelector('[data-view]'), acciones = document.querySelector('[data-acciones]');
   const W = !me.business.readOnly;
   const EST = { al_dia: ['ok', 'Al día'], adelantado: ['ok', 'Adelantado'], por_vencer: ['soon', 'Por vencer'], debe: ['bad', 'Debe'] };
-  const PEST = { pendiente: ['soon', 'Por verificar'], verificado: ['ok', 'Verificado'], rechazado: ['bad', 'Rechazado'], anulado: ['free', 'Anulado'] };
   const METODOS = [['transferencia', 'Transferencia'], ['nequi', 'Nequi'], ['daviplata', 'Daviplata'], ['efectivo', 'Efectivo'], ['bre-b', 'Bre-B'], ['otro', 'Otro']];
-  let cartera = [], pagos = [], filtro = '', anio = null, fEst = '', cfg = { aspirantes: false, honorarios: false };
+  let cartera = [], pagos = [], filtro = '', anio = null, fEst = '', cfg = { aspirantes: false, honorarios: false }, libro = null;   // pagos = pendientes y rechazados
   const ICO = { debe: 'bi-exclamation-circle-fill', por_vencer: 'bi-clock-fill', al_dia: 'bi-check-circle-fill', adelantado: 'bi-star-fill' };
   RO.nav('cuotas');
 
@@ -79,8 +79,6 @@ DW.ready.then(async (me) => {
         const out = await C.form({ title: `Rechazar pago · ${p.socio || ''}`, fields: [{ k: 'motivo', label: '¿Por qué se rechaza?', type: 'long', required: true, hint: 'el socio lo verá en «Lo tuyo»' }], okText: 'Rechazar' });
         if (!out?.motivo) return; await api(`/api/cuotas/pagos/${p.id}/rechazar`, { method: 'POST', body: { motivo: out.motivo } }); toast('Rechazado');
       }
-      if (a === 'anular') { if (!(await window.App.confirm({ title: '¿Anular este pago?', text: 'Sale de la Caja menor y deja de contar en la cartera.', ok: 'Anular' }))) return; await api(`/api/cuotas/pagos/${p.id}/anular`, { method: 'POST', body: {} }); toast('Anulado'); }
-      if (a === 'reactivar') { await api(`/api/cuotas/pagos/${p.id}/reactivar`, { method: 'POST', body: {} }); toast('Pago reactivado: volvió a la Caja menor'); }
       if (a === 'subir') { const f = await RO.elegirArchivo(); if (!f) return; await RO.subir(`/api/cuotas/pagos/${p.id}/comprobante`, f); toast('Comprobante adjunto'); }
       cargar();
     } catch (x) { toast(x.message, false); }
@@ -90,7 +88,6 @@ DW.ready.then(async (me) => {
   const ANT = /\s*comprobante en el sistema anterior:\s*(\S+)/i;
   const obsLimpia = (o) => String(o || '').replace(ANT, '').replace(/\s*·\s*$/, '').trim();
   const mesHoy = C.todayCo().slice(0, 7);
-  let fPago = '', fMes = '';
   // Recordatorio por WhatsApp: abre el chat con el mensaje listo (lo envía quien está en la junta, desde su WhatsApp)
   const wa = (x) => { let t = String(x.telefono || '').replace(/\D/g, ''); if (!t) return ''; if (t.length === 10) t = `57${t}`;
     const nom = x.nombre.split(' ')[0], txt = x.estado === 'debe' ? `Hola ${nom}, te escribimos de ${me.business.name}. Según la cartera del club tienes ${C.money(x.saldo)} pendientes en cuotas${x.vencido ? ` (${C.money(x.vencido)} vencidos)` : ''}. Puedes reportar tu pago con el comprobante en la app, en «Lo tuyo». ¡Gracias!`
@@ -115,13 +112,15 @@ DW.ready.then(async (me) => {
     el.querySelectorAll('.dw-kpi').forEach((x, i) => { if (i === 1 && vencido) x.classList.add('ro-kpi-mal'); if (i === 2 && pend.length) x.classList.add('ro-kpi-ojo'); });
   }
 
-  // Pagos que reportaron los socios: arriba, con comprobante y botones para verificar o rechazar
+  // Pagos que reportaron los socios: arriba, con comprobante y botones para verificar o rechazar; los rechazados, plegados
   function pintarPend() {
-    const pend = pagos.filter((x) => x.estado === 'pendiente');
-    view.querySelector('[data-pend]').innerHTML = pend.length ? `<div class="dw-card mb-4 ro-pend"><div class="d-flex align-items-center gap-2 mb-2"><i class="bi bi-hourglass-split text-warning"></i><b class="flex-grow-1">Pagos por verificar (${pend.length})</b><span class="small text-body-secondary">al verificarlos entran a la Caja menor</span></div>
-      ${pend.map((p) => `<div class="ro-pend-f"><div class="min-w-0 flex-grow-1"><b>${esc(p.socio || 'Socio')}</b> <span class="text-body-secondary small">· ${C.day(p.fecha)} · <span class="text-capitalize">${esc(p.metodo || '')}</span></span>${obsLimpia(p.observaciones) ? `<div class="small text-body-secondary text-truncate">${esc(obsLimpia(p.observaciones))}</div>` : ''}</div>
-        <b class="text-nowrap">${C.money(p.monto)}</b>${p.comprobante ? `<a class="btn btn-sm btn-light" href="/api/cuotas/pagos/${p.id}/comprobante" target="_blank" rel="noopener"><i class="bi bi-paperclip me-1"></i>Comprobante</a>` : '<span class="badge text-bg-warning">Sin comprobante</span>'}
-        ${W ? `<button class="btn btn-sm btn-light" data-a="editar" data-p="${p.id}" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-success" data-a="verificar" data-p="${p.id}"><i class="bi bi-check-lg me-1"></i>Verificar</button><button class="btn btn-sm btn-outline-danger" data-a="rechazar" data-p="${p.id}">Rechazar</button>` : ''}</div>`).join('')}</div>` : '';
+    const pend = pagos.filter((x) => x.estado === 'pendiente'), rech = pagos.filter((x) => x.estado === 'rechazado');
+    const fila = (p) => `<div class="ro-pend-f"><div class="min-w-0 flex-grow-1"><b>${esc(p.socio || 'Socio')}</b> <span class="text-body-secondary small">· ${C.day(p.fecha)} · <span class="text-capitalize">${esc(p.metodo || '')}</span></span>${obsLimpia(p.observaciones) ? `<div class="small text-body-secondary text-truncate">${esc(obsLimpia(p.observaciones))}</div>` : ''}${p.motivo_rechazo ? `<div class="small text-danger">Rechazado: ${esc(p.motivo_rechazo)}</div>` : ''}</div>
+        <b class="text-nowrap ${p.estado === 'rechazado' ? 'text-decoration-line-through text-body-secondary' : ''}">${C.money(p.monto)}</b>${p.comprobante ? `<a class="btn btn-sm btn-light" href="/api/cuotas/pagos/${p.id}/comprobante" target="_blank" rel="noopener"><i class="bi bi-paperclip me-1"></i>Comprobante</a>` : p.estado === 'pendiente' ? '<span class="badge text-bg-warning">Sin comprobante</span>' : ''}
+        ${W && p.estado === 'pendiente' ? `<button class="btn btn-sm btn-light" data-a="subir" data-p="${p.id}" title="Subir comprobante" aria-label="Subir comprobante"><i class="bi bi-upload"></i></button><button class="btn btn-sm btn-light" data-a="editar" data-p="${p.id}" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-success" data-a="verificar" data-p="${p.id}"><i class="bi bi-check-lg me-1"></i>Verificar</button><button class="btn btn-sm btn-outline-danger" data-a="rechazar" data-p="${p.id}">Rechazar</button>` : ''}</div>`;
+    view.querySelector('[data-pend]').innerHTML = pend.length || rech.length ? `<div class="dw-card mb-4 ${pend.length ? 'ro-pend' : ''}">
+      ${pend.length ? `<div class="d-flex align-items-center gap-2 mb-2"><i class="bi bi-hourglass-split text-warning"></i><b class="flex-grow-1">Pagos por verificar (${pend.length})</b><span class="small text-body-secondary">al verificarlos entran a la Caja menor</span></div>${pend.map(fila).join('')}` : ''}
+      ${rech.length ? `<details class="${pend.length ? 'mt-2' : ''}"><summary class="small fw-semibold text-body-secondary">Rechazados (${rech.length}) · el socio los ve en «Lo tuyo» para corregirlos</summary>${rech.map(fila).join('')}</details>` : ''}</div>` : '';
   }
 
   function pintarCartera() {
@@ -142,32 +141,14 @@ DW.ready.then(async (me) => {
       : window.App.empty('bi-wallet2', 'No hay socios que paguen cuota, o aún no hay periodos. Crea los meses en «Periodos».');
   }
 
+  // Ingresos de cuotas: la lista común del libro (ver, subir comprobante, editar y notas, anular, reactivar)
   function pintarPagos() {
-    const enCartera = new Set(cartera.map((x) => x.socio_id));
-    const meses = [...new Set(pagos.map((p) => String(p.fecha).slice(0, 7)))].sort().reverse();
-    const lista = pagos.filter((p) => (!fPago || p.estado === fPago) && (!fMes || String(p.fecha).startsWith(fMes)) && (!filtro || String(p.socio || '').toLowerCase().includes(filtro.toLowerCase())));
-    const total = lista.filter((p) => p.estado === 'verificado').reduce((t, p) => t + p.monto, 0);
-    const n = (e) => pagos.filter((p) => p.estado === e).length;
-    view.querySelector('[data-pfil]').innerHTML = `${[['', 'Todos', pagos.length], ['verificado', 'Verificados', n('verificado')], ['pendiente', 'Por verificar', n('pendiente')], ['rechazado', 'Rechazados', n('rechazado')], ['anulado', 'Anulados', n('anulado')]]
-        .filter(([e, , c]) => !e || c).map(([e, l, c]) => `<button type="button" class="btn btn-sm ${fPago === e ? 'btn-primary' : 'btn-light'} rounded-pill" data-fp="${e}">${l} <span class="badge rounded-pill text-bg-${fPago === e ? 'light' : 'secondary'}">${c}</span></button>`).join('')}
-      <select class="form-select form-select-sm ms-auto" style="max-width:190px" data-fm aria-label="Mes del pago"><option value="">Todos los meses</option>${meses.map((m) => `<option value="${m}" ${m === fMes ? 'selected' : ''}>${C.monthName(m)}</option>`).join('')}</select>
-      <span class="small text-body-secondary">Verificado: <b class="text-body">${C.money(total)}</b></span>`;
-    view.querySelector('[data-pagos]').innerHTML = lista.length ? window.App.table([
-      { label: 'Fecha', html: (p) => `<span data-order="${esc(p.fecha)}">${C.day(p.fecha)}</span>` },
-      { label: 'Socio', main: true, html: (p) => `${esc(p.socio || '')}${p.socio_id && !enCartera.has(p.socio_id) ? ' <span class="badge rounded-pill text-bg-light border" title="Esta persona no está entre los que pagan cuota (revisa su tipo o estado en Socios)">fuera de la cartera</span>' : ''}
-        <div class="small text-body-secondary fw-normal"><span class="text-capitalize">${esc(p.metodo || '')}</span>${obsLimpia(p.observaciones) ? ` · ${esc(obsLimpia(p.observaciones))}` : ''}${p.motivo_rechazo ? ` · <span class="text-danger">${esc(p.motivo_rechazo)}</span>` : ''}</div>` },
-      { label: 'Monto', cls: 'text-end', html: (p) => `<b class="${['anulado', 'rechazado'].includes(p.estado) ? 'text-decoration-line-through text-body-secondary' : ''}">${C.money(p.monto)}</b>` }, { label: 'Estado', html: (p) => C.chip(...(PEST[p.estado] || PEST.pendiente)) },
-      { label: 'Comprobante', html: (p) => (p.comprobante ? `<a class="btn btn-sm btn-light" href="/api/cuotas/pagos/${p.id}/comprobante" target="_blank" rel="noopener"><i class="bi bi-paperclip me-1"></i>Ver</a>`
-        : `${ANT.test(p.observaciones || '') ? `<span class="badge text-bg-light border me-1" title="${esc(ANT.exec(p.observaciones)[1])}"><i class="bi bi-archive me-1"></i>Sistema anterior</span>` : ''}${W && p.estado !== 'anulado' ? `<button class="btn btn-sm btn-light" data-a="subir" data-p="${p.id}" title="Subir comprobante" aria-label="Subir comprobante"><i class="bi bi-upload"></i></button>` : ANT.test(p.observaciones || '') ? '' : '<span class="text-body-secondary">—</span>'}`) },
-      { label: '', cls: 'text-end text-nowrap', html: (p) => (!W ? '' : p.estado === 'pendiente' ? `<button class="btn btn-sm btn-success" data-a="verificar" data-p="${p.id}">Verificar</button> <button class="btn btn-sm btn-outline-danger" data-a="rechazar" data-p="${p.id}">Rechazar</button>`
-        : p.estado === 'verificado' ? `<button class="btn btn-sm btn-light" data-a="editar" data-p="${p.id}" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button> <button class="btn btn-sm btn-light" data-a="anular" data-p="${p.id}" title="Anular" aria-label="Anular"><i class="bi bi-x-circle"></i></button>`
-        : p.estado === 'anulado' ? `<button class="btn btn-sm btn-outline-success" data-a="reactivar" data-p="${p.id}" title="Reactivar: vuelve a verificado y a la Caja menor"><i class="bi bi-arrow-counterclockwise me-1"></i>Reactivar</button>` : '') }], lista)
-      : window.App.empty('bi-receipt', pagos.length ? 'Ningún pago con ese filtro.' : 'Aún no hay ingresos de cuotas.');
+    if (libro) return libro.load();
+    libro = RO.libro({ el: view.querySelector('[data-pagos]'), fijo: { cuotas: '1' }, tipo: false, nuevo: false, vacio: 'Aún no hay ingresos de cuotas.', onChanged: () => cargar(false) });
   }
 
-  function pintar() {
+  function pintarQuien() {
     view.querySelector('[data-quien]').innerHTML = `<i class="bi bi-info-circle me-1"></i>Pagan cuota: socios activos y junta${cfg.aspirantes ? ', aspirantes' : ''}${cfg.honorarios ? ', honorarios' : ''}. Cada uno desde su activación en el club (o su ingreso).${W ? ' Toca una tarjeta o una fila del año para registrarle un pago.' : ''}`;
-    pintarPend(); pintarCartera(); pintarPagos();
   }
 
   // Año rotario (julio → junio): barras por mes (los que aún no llegan, rayados como proyectados) y una casilla por socio y mes.
@@ -197,9 +178,10 @@ DW.ready.then(async (me) => {
     C.bars(el.querySelector('[data-abars]'), d.meses.map((m) => ({ label: corto(m.mes), a: m.recaudado, b: Math.max(0, m.esperado - m.recaudado), projected: m.mes > mesHoy })), { la: 'Pagado', lb: 'Falta' });
   }
 
-  async function cargar() {
-    [cartera, pagos, cfg] = await Promise.all([api('/api/cuotas/cartera').then((d) => d.rows), api('/api/cuotas/pagos').then((d) => d.rows), api('/api/cuotas/config').catch(() => cfg)]);
-    pintar(); pintarAnio(anio);
+  // conLista = false cuando el cambio viene de la propia lista (ella ya se recarga)
+  async function cargar(conLista = true) {
+    [cartera, pagos, cfg] = await Promise.all([api('/api/cuotas/cartera').then((d) => d.rows), api('/api/cuotas/pagos?estado=pendiente,rechazado').then((d) => d.rows), api('/api/cuotas/config').catch(() => cfg)]);
+    pintarPend(); pintarCartera(); pintarQuien(); if (conLista) pintarPagos(); pintarAnio(anio);
   }
 
   view.innerHTML = `<style>.ro-kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));margin-bottom:16px}
@@ -223,15 +205,13 @@ DW.ready.then(async (me) => {
     <div class="d-flex align-items-center gap-2 mb-1"><h2 class="h6 mb-0 flex-grow-1">Cartera</h2><input class="form-control form-control-sm" style="max-width:220px" placeholder="Buscar socio…" data-q aria-label="Buscar socio"></div>
     <p class="small text-body-secondary mb-2" data-quien></p>
     <div class="mb-4" data-cartera></div>
-    <h2 class="h6 mb-2">Ingresos de cuotas</h2><div class="d-flex flex-wrap gap-1 align-items-center mb-2" data-pfil></div><div class="dw-card p-0 p-md-2" data-pagos></div>`;
+    <h2 class="h6 mb-2">Ingresos de cuotas <span class="small text-body-secondary fw-normal">· los mismos de la Caja menor</span></h2><div data-pagos></div>`;
   view.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.ro-cc')) e.target.click(); });
-  view.querySelector('[data-q]').addEventListener('input', (e) => { filtro = e.target.value.trim(); pintarCartera(); pintarPagos(); });
-  view.addEventListener('change', (e) => { if (e.target.matches('[data-fm]')) { fMes = e.target.value; pintarPagos(); } });
+  view.querySelector('[data-q]').addEventListener('input', (e) => { filtro = e.target.value.trim(); pintarCartera(); });
   view.addEventListener('click', (e) => {
     const y = e.target.closest('[data-ay]'); if (y) return pintarAnio(Number(y.dataset.ay));
     const b = e.target.closest('[data-a]'); if (b) return accion(b.dataset.a, pagos.find((p) => String(p.id) === b.dataset.p));
     const fe = e.target.closest('[data-fe]'); if (fe) { fEst = fe.dataset.fe; return pintarCartera(); }
-    const fp = e.target.closest('[data-fp]'); if (fp) { fPago = fp.dataset.fp; return pintarPagos(); }
     if (e.target.closest('[data-wa]')) return;
     const s = e.target.closest('[data-s]'); if (s && W) registrar(s.dataset.s);
   });

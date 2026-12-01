@@ -150,7 +150,7 @@ export async function loadSession(req, env) {
 //   'manager'  : + rol owner/admin en el negocio
 //   'any'      : igual que 'tenant' (se conserva por compatibilidad con las rutas comunes)
 //   'platform' : Diwilo Web por RPC (Platform.call). Desde internet siempre 401.
-// Las rutas de un módulo lo declaran después de dos puntos: 'tenant:items', 'manager:items'.
+// Las rutas de un módulo lo declaran después de dos puntos: 'tenant:items', 'manager:items' (o varios: 'manager:cajas|cuotas').
 // Así se comprueba en cada petición que el módulo esté activo para el negocio (si no, 403).
 export async function authenticate(c, spec) {
   const [level, moduleId] = String(spec).split(':');
@@ -172,5 +172,10 @@ export async function authenticate(c, spec) {
     throw new HttpError(402, 'La suscripción del negocio está vencida: solo lectura.', 'READ_ONLY');
   }
   if (level === 'manager' && !['owner', 'admin'].includes(s.role)) throw new HttpError(403, 'Solo la presidencia o la junta');
-  if (moduleId) await requireModule(c, moduleId);
+  // 'manager:cajas|cuotas' = basta con uno de los módulos
+  if (moduleId) {
+    let err = null;
+    for (const id of moduleId.split('|')) { try { await requireModule(c, id); err = null; break; } catch (x) { err = x; } }
+    if (err) throw err;
+  }
 }

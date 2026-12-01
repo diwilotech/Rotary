@@ -1,9 +1,9 @@
 // Cuotas de los socios: arriba la cartera (cómo va cada socio) y abajo los ingresos de esas cuotas con su comprobante.
-// Un pago verificado entra solo a la Caja menor (Club) como ingreso «Cuotas»; anularlo lo saca de la caja.
+// Un pago verificado entra solo a la Caja menor (Club) como ingreso «Cuotas»; anularlo lo tacha (lib/libro.js) y se puede reactivar.
 //   CRUD /api/cuotas/periodos                 (junta)   ·   POST /api/cuotas/periodos/generar { desde: 'AAAA-MM', hasta, monto, dia_vence? }
 //   GET  /api/cuotas/cartera
 //   GET  /api/cuotas/anio?anio=2026   año rotario (julio → junio): meses pagados por socio
-//   GET  /api/cuotas/pagos?estado=            ingresos con su comprobante
+//   GET  /api/cuotas/pagos?estado=pendiente,rechazado   pagos reportados (los verificados se ven como movimientos: /api/cajas/movimientos?f_cuotas=1)
 //   POST /api/cuotas/pagos                    { socio_id, monto, fecha, metodo, observaciones }  la junta lo registra ya verificado
 //   POST /api/cuotas/pagos/:id/comprobante    (cuerpo = foto o PDF)   ·   GET …/comprobante
 //   POST /api/cuotas/pagos/:id/verificar · /rechazar { motivo } · /anular · /reactivar
@@ -14,6 +14,7 @@ import { audit } from '../lib/audit.js';
 import { guardarArchivo, servirArchivo, borrarArchivo } from '../lib/archivos.js';
 import { cartera, anioRotario, anioRotarioDe, configCuota } from '../lib/rotaract.js';
 import { avisar } from '../lib/correo.js';
+import { ingresoCuota, movDePago, anular, reactivar } from '../lib/libro.js';
 
 const MOD = 'cuotas';
 export const METODOS = ['transferencia', 'nequi', 'daviplata', 'efectivo', 'bre-b', 'otro'];
@@ -32,13 +33,8 @@ export const ENTITIES = {
     } },
 };
 
-// Un pago verificado = un ingreso en la caja menor (no se duplica).
-async function aCaja(c, p, socio) {
-  if (await one(c.env, 'SELECT 1 FROM ro_movimientos WHERE business_id = ? AND pago_id = ?', c.businessId, p.id)) return;
-  const t = Date.now();
-  await c.env.DB.prepare(`INSERT INTO ro_movimientos (business_id, caja, tipo, fecha, concepto, categoria, monto, socio_id, pago_id, comprobante_key, comprobante_url, registrado_por, created_at, updated_at)
-    VALUES (?, 'menor', 'ingreso', ?, ?, 'Cuotas', ?, ?, ?, ?, ?, ?, ?, ?)`).bind(c.businessId, p.fecha, `Cuota · ${socio?.nombre || 'socio'}`, p.monto, p.socio_id, p.id, null, p.comprobante_url || null, c.session.user_id, t, t).run();
-}
+// Un pago verificado = un ingreso en la Caja menor (lib/libro.js); anularlo o reactivarlo es lo mismo que en Finanzas.
+const aCaja = ingresoCuota;
 
 async function pagoOr404(c, id) {
   const p = await one(c.env, 'SELECT * FROM ro_pagos WHERE id = ? AND business_id = ?', Number(id) || 0, c.businessId);
@@ -77,7 +73,7 @@ export function servirComprobante(c, p) {
 
 export async function pagosDe(c, { estado, socioId } = {}) {
   const w = ['p.business_id = ?'], a = [c.businessId];
-  if (estado) { w.push('p.estado = ?'); a.push(estado); }
+  if (estado) { const es = String(estado).split(',').filter(Boolean); w.push(`p.estado IN (${es.map(() => '?').join(',')})`); a.push(...es); }
   if (socioId) { w.push('p.socio_id = ?'); a.push(socioId); }
   const rows = await all(c.env, `SELECT p.*, s.nombre socio FROM ro_pagos p LEFT JOIN ro_socios s ON s.id = p.socio_id AND s.business_id = p.business_id WHERE ${w.join(' AND ')} ORDER BY p.fecha DESC, p.id DESC LIMIT 1000`, ...a);
   return rows.map(({ comprobante_key, origen_id, ...p }) => ({ ...p, comprobante: !!(comprobante_key || p.comprobante_url) }));
@@ -138,7 +134,7 @@ export function routes(r) {
     const t = Date.now();
     await c.env.DB.batch([
       c.env.DB.prepare(`UPDATE ro_pagos SET ${ks.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND business_id = ?`).bind(...ks.map((k) => o[k]), t, p.id, c.businessId),
-      c.env.DB.prepare('UPDATE ro_movimientos SET monto = ?, fecha = ?, updated_at = ? WHERE business_id = ? AND pago_id = ?').bind(o.monto ?? p.monto, o.fecha ?? p.fecha, t, c.businessId, p.id),
+      c.env.DB.prepare('UPDATE ro_movimientos SET monto = ?, fecha = ?, observaciones = ?, updated_at = ? WHERE business_id = ? AND pago_id = ? AND anulado_at IS NULL').bind(o.monto ?? p.monto, o.fecha ?? p.fecha, ('observaciones' in o ? o.observaciones : p.observaciones) || null, t, c.businessId, p.id),
     ]);
     await audit(c, `Editó un pago de cuota (${ks.join(', ')})`, { modulo: MOD });
     return json({ ok: true });
@@ -164,24 +160,19 @@ export function routes(r) {
     await audit(c, 'Rechazó un pago de cuota', { modulo: MOD, detalle: motivo });
     return json({ ok: true });
   });
+  // Anular / reactivar: el mismo movimiento que en Finanzas (queda tachado en la Caja menor y se puede reactivar)
   r.post('/api/cuotas/pagos/:id/anular', `manager:${MOD}`, async (c) => {
     const p = await pagoOr404(c, c.params.id);
     if (p.estado === 'anulado') return json({ ok: true });
-    await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE ro_pagos SET estado = 'anulado', updated_at = ? WHERE id = ? AND business_id = ?").bind(Date.now(), p.id, c.businessId),
-      c.env.DB.prepare('DELETE FROM ro_movimientos WHERE business_id = ? AND pago_id = ?').bind(c.businessId, p.id),
-    ]);
+    if (p.estado !== 'verificado') throw new HttpError(409, 'Solo se anula un pago verificado (uno pendiente se rechaza)');
+    await anular(c, await movDePago(c, p), String((await readJson(c.req).catch(() => ({}))).motivo || '').trim().slice(0, 300) || null);
     await audit(c, `Anuló un pago de cuota por $${p.monto.toLocaleString('es-CO')}`, { modulo: MOD });
     return json({ ok: true });
   });
-
-  // Reactivar un pago anulado: vuelve a verificado y su ingreso vuelve a la Caja menor (el comprobante sigue en el pago)
   r.post('/api/cuotas/pagos/:id/reactivar', `manager:${MOD}`, async (c) => {
     const p = await pagoOr404(c, c.params.id);
     if (p.estado !== 'anulado') throw new HttpError(409, 'Solo se reactiva un pago anulado');
-    await c.env.DB.prepare("UPDATE ro_pagos SET estado = 'verificado', updated_at = ? WHERE id = ? AND business_id = ?").bind(Date.now(), p.id, c.businessId).run();
-    const socio = p.socio_id ? await one(c.env, 'SELECT nombre FROM ro_socios WHERE id = ? AND business_id = ?', p.socio_id, c.businessId) : null;
-    await aCaja(c, { ...p, estado: 'verificado' }, socio);
+    await reactivar(c, await movDePago(c, p));
     await audit(c, `Reactivó un pago de cuota por $${p.monto.toLocaleString('es-CO')}`, { modulo: MOD });
     return json({ ok: true });
   });

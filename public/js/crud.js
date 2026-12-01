@@ -116,7 +116,7 @@
 
   // ---- tabla de una entidad con buscar, filtros, crear, editar y borrar ----
   // cfg: { el, base, entity, title, newText, columns, fields, filters, refs, rowActions(row), onAction(name, row, btn), defaults(), onChanged(),
-  //        onEdit(row, changed), extraButtons, readOnly, canDelete, empty, fixed: { campo: valor } }
+  //        onEdit(row, changed), extraButtons, readOnly, canDelete, empty, fixed: { campo: valor }, onLoad(rows) }
   function table(cfg) {
     const host = document.createElement('div');
     cfg.el.replaceChildren(host);
@@ -140,6 +140,7 @@
         host.querySelector('[data-body]').innerHTML = st.rows.length ? `<div class="table-responsive-md"><table class="table dw-table align-middle mb-0 dw-clickable"><thead><tr>${cfg.columns.map((c) => `<th class="${c.cls || ''}">${esc(c.label)}</th>`).join('')}${cfg.rowActions ? '<th></th>' : ''}</tr></thead>
           <tbody>${st.rows.map((r) => `<tr data-id="${r.id}">${cfg.columns.map((c) => `<td data-label="${esc(c.label)}" class="${c.main ? 'dw-td-main ' : ''}${c.cls || ''}">${c.html(r, R)}</td>`).join('')}${cfg.rowActions ? `<td data-label="" class="text-end text-nowrap" data-stop>${cfg.rowActions(r)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`
           : window.App.empty(cfg.emptyIcon || 'bi-inbox', cfg.empty || 'Aún no hay registros.');
+        cfg.onLoad?.(st.rows);
       } catch (x) { host.querySelector('[data-body]').innerHTML = `<div class="p-3 text-danger">${esc(x.message)}</div>`; }
     }
     function changed() { dropRefs(cfg.base, cfg.entity); load(); cfg.onChanged?.(); }

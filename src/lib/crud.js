@@ -14,7 +14,8 @@
 // Entidad: { table, label, title (campo que la nombra), search: [...], order, fields, readOnly?, prepareBody(body)?,
 //            refs: { campo: 'tabla' } (el id referido debe ser del mismo negocio),
 //            leer?, crear?, borrar? (nivel: 'tenant' | 'manager'), beforeCreate(c,row,body), afterCreate(c,id,row),
-//            beforeUpdate(c,row,before), afterUpdate(c,id,row,before), beforeDelete(c,before), afterDelete(c,before), decorate(c,rows) }
+//            beforeUpdate(c,row,before), afterUpdate(c,id,row,before), beforeDelete(c,before), afterDelete(c,before), decorate(c,rows),
+//            filtros: { f: (v) => [sql, ...args] } (filtros que no son un campo), acceso: 'mod1|mod2' (módulos que dan acceso a leer y editar; crear y borrar siguen con el del módulo) }
 // Las tablas llevan: id INTEGER PRIMARY KEY AUTOINCREMENT, business_id TEXT NOT NULL, created_at INTEGER, updated_at INTEGER.
 import { json, readJson, HttpError } from './http.js';
 import { audit } from './audit.js';
@@ -111,6 +112,9 @@ export function crud(r, { base, modulo, entities }) {
     for (const [k, v] of params) {
       const col = k.startsWith('f_') ? k.slice(2) : null;
       if (col && (col in def.fields || col === 'id') && v !== '') { where.push(`${col} = ?`); args.push(v); }
+      // Filtros propios de la entidad: filtros: { nombre: (valor) => ['sql con ?', ...args] | null }
+      const fn = col && def.filtros?.[col];
+      if (fn && v !== '') { const w = fn(v); if (w) { where.push(w[0]); args.push(...w.slice(1)); } }
     }
     const rows = await all(c.env, `SELECT * FROM ${def.table} WHERE ${where.join(' AND ')} ORDER BY ${def.order || 'id DESC'} LIMIT ${limit}`, ...args);
     return def.decorate ? def.decorate(c, rows) || rows : rows;
@@ -162,10 +166,10 @@ export function crud(r, { base, modulo, entities }) {
   const idOf = (c) => { const id = Number(c.params.id); if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Id no válido'); return id; };
   for (const [name, def] of Object.entries(entities)) {
     const path = `${base}/${name}`;
-    r.get(path, `${def.leer || 'tenant'}:${modulo}`, async (c) => json({ rows: await list(c, name, c.url.searchParams) }));
+    r.get(path, `${def.leer || 'tenant'}:${def.acceso || modulo}`, async (c) => json({ rows: await list(c, name, c.url.searchParams) }));
     if (def.readOnly) continue;
     r.post(path, `${def.crear || 'tenant'}:${modulo}`, async (c) => json(await create(c, name, await readJson(c.req)), 201));
-    r.patch(`${path}/:id`, `${def.crear || 'tenant'}:${modulo}`, async (c) => json(await update(c, name, idOf(c), await readJson(c.req))));
+    r.patch(`${path}/:id`, `${def.crear || 'tenant'}:${def.acceso || modulo}`, async (c) => json(await update(c, name, idOf(c), await readJson(c.req))));
     r.delete(`${path}/:id`, `${def.borrar || 'manager'}:${modulo}`, async (c) => json(await remove(c, name, idOf(c))));
   }
   return { list, create, update, remove, get: (c, name, id) => get(c, entities[name], id) };

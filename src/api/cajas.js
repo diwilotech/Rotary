@@ -1,6 +1,7 @@
 // Finanzas del club: solo dos cajas. Caja menor (Club) para el funcionamiento y las cuotas; Caja mayor (Obras) para los proyectos.
 // Cada caja tiene su propio flujo de categorías. Los ingresos de cuotas entran solos a la caja menor (api/cuotas.js).
-//   CRUD /api/cajas/movimientos           ?f_caja=menor|mayor   (junta)
+//   CRUD /api/cajas/movimientos           ?f_caja=menor|mayor &f_estado=vigentes|anulados &f_cuotas=1 &f_mes=AAAA-MM   (junta; leer y editar también con Cuotas)
+//   POST /api/cajas/movimientos/:id/anular {motivo} · /reactivar   cualquier movimiento (cuota y traslado incluidos)
 //   POST /api/cajas/traslado              { desde, hacia, monto, fecha, concepto }  egreso en una caja + ingreso en la otra
 //   POST /api/cajas/movimientos/:id/comprobante   (cuerpo = foto o PDF)   ·   GET …/comprobante
 //   GET  /api/cajas/resumen?anio=2026     saldos, mes, los 12 meses del año rotario y gasto por categoría de cada caja
@@ -12,24 +13,34 @@ import { crud, all, one, today, cast } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
 import { recalcularAporte } from './impacto.js';
 import { guardarArchivo, servirArchivo, borrarArchivo } from '../lib/archivos.js';
+import { movOr404, anular, reactivar } from '../lib/libro.js';
+import { subirComprobante, servirComprobante } from './cuotas.js';
 import { CAJAS, CATEGORIAS, saldos, anioRotarioDe, mesesDelAnio, proyeccion, distritoDe, RUBROS, RUBRO_DISTRITO, RUBRO_BONOS, finDeAnio, obligacionesClub, bonosClub } from '../lib/rotaract.js';
 
 const MOD = 'cajas';
 
+// Movimientos = el libro de caja. Caja menor, Caja mayor y Cuotas son vistas del mismo libro (lib/libro.js): se listan,
+// editan, anulan/reactivan y llevan comprobante igual. Los de una cuota (pago_id) se editan como cuota (monto, fecha, medio).
 export const ENTITIES = {
   movimientos: { table: 'ro_movimientos', label: 'el movimiento', title: 'concepto', search: ['concepto', 'categoria', 'observaciones'], crear: 'manager', leer: 'manager', order: 'fecha DESC, id DESC',
+    acceso: 'cajas|cuotas',
     fields: { caja: ['menor', 'mayor'], tipo: ['ingreso', 'egreso'], fecha: 'date!', concepto: 'text!', categoria: 'text', monto: 'money', proyecto_id: 'int', socio_id: 'int', observaciones: 'long' },
+    filtros: {
+      estado: (v) => (v === 'anulados' ? ['anulado_at IS NOT NULL'] : v === 'vigentes' ? ['anulado_at IS NULL'] : null),
+      cuotas: (v) => (v === '1' ? ['pago_id IS NOT NULL'] : null),
+      mes: (v) => (/^\d{4}-\d{2}$/.test(v) ? ['substr(fecha, 1, 7) = ?', v] : null),
+    },
     refs: { proyecto_id: 'ro_proyectos', socio_id: 'ro_socios' },
     prepareBody: (b) => ({ caja: 'menor', tipo: 'egreso', ...b }),
     beforeCreate(c, row) { if (!(row.monto > 0)) throw new HttpError(400, 'El monto debe ser mayor que cero'); row.registrado_por = c.session.user_id; },
     beforeUpdate(c, row, before) {
-      if (before.anulado_at) throw new HttpError(409, 'Este movimiento está anulado: reactívalo para editarlo');
-      if (before.pago_id) throw new HttpError(409, 'Este ingreso viene de una cuota: edítalo con el botón de la cuota (o desde Cuotas)');
-      if (before.traslado && ('monto' in row || 'caja' in row || 'tipo' in row)) throw new HttpError(409, 'Es parte de un traslado: bórralo y hazlo de nuevo');
+      if (before.anulado_at) throw new HttpError(409, 'Está anulado: reactívalo para editarlo');
+      if (before.pago_id) throw new HttpError(409, 'Es una cuota: se edita como cuota (monto, fecha y medio)');
+      if (before.traslado && ('monto' in row || 'caja' in row || 'tipo' in row)) throw new HttpError(409, 'Es parte de un traslado: anúlalo y hazlo de nuevo');
       if ('monto' in row && !(row.monto > 0)) throw new HttpError(400, 'El monto debe ser mayor que cero');
     },
     async beforeDelete(c, before) {
-      if (before.pago_id) throw new HttpError(409, 'Este ingreso viene de una cuota: anúlalo desde Cuotas');
+      if (before.pago_id) throw new HttpError(409, 'Es una cuota: anúlala (queda tachada y se puede reactivar)');
       if (before.traslado) await c.env.DB.prepare('DELETE FROM ro_movimientos WHERE business_id = ? AND traslado = ? AND id <> ?').bind(c.businessId, before.traslado, before.id).run();
       await borrarArchivo(c.env, before.comprobante_key);
     },
@@ -45,17 +56,24 @@ export const ENTITIES = {
         await recalcularAporte(c.env, c.businessId, s.aporte_id);
       }
     },
+    // Nombres de proyecto y socio + datos de la cuota, solo de las filas que se muestran (no de todo el club)
     async decorate(c, rows) {
       if (!rows.length) return rows;
-      const [ps, ss, pg] = await Promise.all([all(c.env, 'SELECT id, nombre FROM ro_proyectos WHERE business_id = ?', c.businessId), all(c.env, 'SELECT id, nombre FROM ro_socios WHERE business_id = ?', c.businessId),
-        rows.some((m) => m.pago_id) ? all(c.env, 'SELECT id, metodo, estado, comprobante_key, comprobante_url, observaciones FROM ro_pagos WHERE business_id = ?', c.businessId) : []]);
-      const cuota = (m) => { const p = m.pago_id && pg.find((x) => x.id === m.pago_id); return p ? { metodo: p.metodo, estado: p.estado, observaciones: p.observaciones, comprobante: !!(p.comprobante_key || p.comprobante_url) } : null; };
-      return rows.map((m) => ({ ...m, proyecto: ps.find((p) => p.id === m.proyecto_id)?.nombre || null, socio: ss.find((s) => s.id === m.socio_id)?.nombre || null, comprobante: !!(m.comprobante_key || m.comprobante_url), comprobante_key: undefined, cuota: cuota(m) }));
+      const ids = (k) => [...new Set(rows.map((m) => m[k]).filter(Boolean))];
+      const de = (tabla, cols, xs) => (xs.length ? all(c.env, `SELECT ${cols} FROM ${tabla} WHERE business_id = ? AND id IN (${xs.map(() => '?').join(',')})`, c.businessId, ...xs) : []);
+      const [ps, ss, pg] = await Promise.all([de('ro_proyectos', 'id, nombre', ids('proyecto_id')), de('ro_socios', 'id, nombre', ids('socio_id')),
+        de('ro_pagos', 'id, metodo, estado, comprobante_key, comprobante_url, observaciones', ids('pago_id'))]);
+      return rows.map(({ comprobante_key: ck, ...m }) => {
+        const p = m.pago_id ? pg.find((x) => x.id === m.pago_id) : null;
+        return { ...m, proyecto: ps.find((x) => x.id === m.proyecto_id)?.nombre || null, socio: ss.find((x) => x.id === m.socio_id)?.nombre || null,
+          comprobante: p ? !!(p.comprobante_key || p.comprobante_url) : !!(ck || m.comprobante_url),
+          cuota: p ? { metodo: p.metodo, estado: p.estado, observaciones: p.observaciones } : null };
+      });
     } },
 };
 
 export function routes(r) {
-  const api = crud(r, { base: '/api/cajas', modulo: MOD, entities: ENTITIES });
+  crud(r, { base: '/api/cajas', modulo: MOD, entities: ENTITIES });
 
   r.get('/api/cajas/categorias', `tenant:${MOD}`, async () => json({ cajas: CAJAS, categorias: CATEGORIAS }));
 
@@ -72,47 +90,33 @@ export function routes(r) {
     return json({ ok: true, traslado: id }, 201);
   });
 
-  // Anular (tachar) un movimiento que no se dio, o reactivarlo. Un traslado se anula con su pareja. Las cuotas se anulan en Cuotas.
-  async function anular(c, activo) {
-    const m = await one(c.env, 'SELECT * FROM ro_movimientos WHERE id = ? AND business_id = ?', Number(c.params.id) || 0, c.businessId);
-    if (!m) throw new HttpError(404, 'Movimiento no encontrado');
-    if (m.pago_id) throw new HttpError(409, 'Este ingreso viene de una cuota: anúlalo desde Cuotas');
-    if (!activo === !!m.anulado_at) throw new HttpError(409, activo ? 'El movimiento no está anulado' : 'El movimiento ya está anulado');
-    const motivo = activo ? null : String((await readJson(c.req).catch(() => ({}))).motivo || '').trim().slice(0, 300) || null;
-    const ids = m.traslado ? (await all(c.env, 'SELECT id FROM ro_movimientos WHERE business_id = ? AND traslado = ?', c.businessId, m.traslado)).map((x) => x.id) : [m.id];
-    const t = Date.now();
-    for (const id of ids) {
-      await c.env.DB.prepare(activo
-        ? 'UPDATE ro_movimientos SET monto = COALESCE(monto_anulado, monto), monto_anulado = NULL, anulado_at = NULL, anulado_motivo = NULL, updated_at = ? WHERE id = ? AND business_id = ? AND anulado_at IS NOT NULL'
-        : 'UPDATE ro_movimientos SET monto_anulado = monto, monto = 0, anulado_at = ?1, anulado_motivo = ?4, updated_at = ?1 WHERE id = ?2 AND business_id = ?3 AND anulado_at IS NULL')
-        .bind(...(activo ? [t, id, c.businessId] : [t, id, c.businessId, motivo])).run();
-      const ss = await all(c.env, 'SELECT aporte_id FROM ro_aporte_soportes WHERE business_id = ? AND movimiento_id = ?', c.businessId, id);
-      for (const x of ss) await recalcularAporte(c.env, c.businessId, x.aporte_id);
-    }
-    await audit(c, `${activo ? 'Reactivó' : 'Anuló'} el movimiento «${m.concepto}» (${m.monto_anulado ?? m.monto})${motivo ? `: ${motivo}` : ''}`, { modulo: MOD });
+  // Anular (tachar) o reactivar CUALQUIER movimiento (también una cuota o un traslado): lib/libro.js
+  const LIBRO = `manager:${MOD}|cuotas`;
+  r.post('/api/cajas/movimientos/:id/anular', LIBRO, async (c) => {
+    const m = await movOr404(c, c.params.id), motivo = String((await readJson(c.req).catch(() => ({}))).motivo || '').trim().slice(0, 300) || null;
+    const ids = await anular(c, m, motivo);
+    await audit(c, `Anuló «${m.concepto}» (${m.monto})${motivo ? `: ${motivo}` : ''}`, { modulo: MOD });
     return json({ ok: true, ids });
-  }
-  r.get('/api/cajas/anulados', `manager:${MOD}`, async (c) => {
-    const caja = c.url.searchParams.get('caja') === 'mayor' ? 'mayor' : 'menor';
-    const movs = await all(c.env, `SELECT id, fecha, concepto, categoria, tipo, monto_anulado monto, anulado_at, anulado_motivo motivo, traslado FROM ro_movimientos
-      WHERE business_id = ? AND caja = ? AND anulado_at IS NOT NULL ORDER BY anulado_at DESC LIMIT 200`, c.businessId, caja);
-    const cuotas = caja === 'menor' ? await all(c.env, `SELECT p.id, p.fecha, p.monto, p.updated_at anulado_at, s.nombre socio FROM ro_pagos p LEFT JOIN ro_socios s ON s.id = p.socio_id AND s.business_id = p.business_id
-      WHERE p.business_id = ? AND p.estado = 'anulado' ORDER BY p.updated_at DESC LIMIT 200`, c.businessId) : [];
-    return json({ rows: [...movs.map((m) => ({ ...m, origen: 'movimiento' })), ...cuotas.map((p) => ({ ...p, origen: 'cuota', tipo: 'ingreso', concepto: `Cuota · ${p.socio || 'socio'}`, categoria: 'Cuotas' }))]
-      .sort((a, b) => (b.anulado_at || 0) - (a.anulado_at || 0)) });
   });
-  r.post('/api/cajas/movimientos/:id/anular', `manager:${MOD}`, (c) => anular(c, false));
-  r.post('/api/cajas/movimientos/:id/reactivar', `manager:${MOD}`, (c) => anular(c, true));
+  r.post('/api/cajas/movimientos/:id/reactivar', LIBRO, async (c) => {
+    const m = await movOr404(c, c.params.id), ids = await reactivar(c, m);
+    await audit(c, `Reactivó «${m.concepto}» (${m.monto_anulado})`, { modulo: MOD });
+    return json({ ok: true, ids });
+  });
 
-  r.post('/api/cajas/movimientos/:id/comprobante', `manager:${MOD}`, async (c) => {
-    const m = await api.get(c, 'movimientos', Number(c.params.id));
+  // Comprobante de cualquier movimiento: el de una cuota vive en su pago (lo ve también el socio en «Lo tuyo»)
+  const pagoDe = (c, m) => one(c.env, 'SELECT * FROM ro_pagos WHERE id = ? AND business_id = ?', m.pago_id, c.businessId);
+  r.post('/api/cajas/movimientos/:id/comprobante', LIBRO, async (c) => {
+    const m = await movOr404(c, c.params.id);
+    if (m.pago_id) return json(await subirComprobante(c, await pagoDe(c, m)));
     const f = await guardarArchivo(c, 'movimientos');
     await c.env.DB.prepare('UPDATE ro_movimientos SET comprobante_key = ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(f.key, Date.now(), m.id, c.businessId).run();
     await borrarArchivo(c.env, m.comprobante_key);
     return json({ ok: true });
   });
-  r.get('/api/cajas/movimientos/:id/comprobante', `manager:${MOD}`, async (c) => {
-    const m = await api.get(c, 'movimientos', Number(c.params.id));
+  r.get('/api/cajas/movimientos/:id/comprobante', LIBRO, async (c) => {
+    const m = await movOr404(c, c.params.id);
+    if (m.pago_id) return servirComprobante(c, await pagoDe(c, m));
     if (!m.comprobante_key && m.comprobante_url && /^https:\/\//.test(m.comprobante_url)) return Response.redirect(m.comprobante_url, 302);
     const mime = /\.pdf$/.test(m.comprobante_key || '') ? 'application/pdf' : /\.png$/.test(m.comprobante_key || '') ? 'image/png' : /\.webp$/.test(m.comprobante_key || '') ? 'image/webp' : 'image/jpeg';
     return servirArchivo(c, { key: m.comprobante_key, mime, nombre: `comprobante-${m.id}` });

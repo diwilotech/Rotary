@@ -1,4 +1,5 @@
-// Finanzas: solo dos cajas. Arriba se elige la caja (Caja menor · Club o Caja mayor · Obras) y abajo se ven SUS movimientos,
+// Finanzas: solo dos cajas. Arriba se elige la caja (Caja menor · Club o Caja mayor · Obras) y abajo se ven SUS movimientos
+// (la lista común del libro, public/js/libro.js: la misma que en Cuotas),
 // su flujo de los 12 meses del año rotario (julio a junio) y en qué se gasta. Cada caja tiene sus propias categorías. Traslados.
 // En la Caja menor, «Obligaciones del club»: lo que el club debe pagar (cuota distrital) frente a la plata que hay → cuánto falta,
 // y las cuotas de los socios que se esperan cada mes (en la gráfica, rayado = proyectado).
@@ -8,7 +9,6 @@ DW.ready.then(async (me) => {
   const C = window.App.Crud, RO = window.RO;
   const view = document.querySelector('[data-view]'), acciones = document.querySelector('[data-acciones]');
   const W = !me.business.readOnly;
-  const CUO = me.canManage && me.modules.some((x) => x.id === 'cuotas');   // ver/editar las cuotas desde la caja
   const [cat, proys] = await Promise.all([api('/api/cajas/categorias'), me.modules.some((m) => m.id === 'impacto') ? RO.proyectos() : []]);
   const ICON = { menor: 'bi-cup-hot', mayor: 'bi-bricks' };
   const corto = (m) => ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][+m.slice(5)];
@@ -17,7 +17,7 @@ DW.ready.then(async (me) => {
   const elegir = (k) => {
     if (k === 'cajita') { cajita = true; view.classList.add('ro-modo-cajita'); return pintarCajita(); }
     cajita = false; view.classList.remove('ro-modo-cajita');
-    caja = k; try { localStorage.setItem('ro_caja', caja); } catch (_) {} if (res) { pintarCajas(); pintarTabla(); }
+    caja = k; try { localStorage.setItem('ro_caja', caja); } catch (_) {} if (res) { resumen(); pintarTabla(); }
   };
   const nav = RO.nav(cajita ? 'cajita' : caja, elegir);
 
@@ -327,67 +327,20 @@ DW.ready.then(async (me) => {
     }
   }
 
+  // Movimientos de la caja: la lista común del libro (public/js/libro.js), igual que en Cuotas
   function pintarTabla() {
-    tabla = C.table({ el: view.querySelector('[data-movs]'), base: '/api/cajas', entity: 'movimientos', title: 'movimiento', newText: 'Nuevo movimiento', readOnly: !W, fixed: { caja }, emptyIcon: 'bi-cash-stack', empty: 'Esta caja aún no tiene movimientos.',
+    tabla = RO.libro({ el: view.querySelector('[data-movs]'), fijo: { caja }, nuevo: true, vacio: 'Esta caja aún no tiene movimientos.',
       defaults: () => ({ caja, tipo: 'egreso', fecha: C.todayCo() }), onChanged: () => resumen(),
-      filters: [{ k: 'tipo', options: [['', 'Ingresos y egresos'], ['ingreso', 'Ingresos'], ['egreso', 'Egresos']] }],
-      fields: (row) => [{ k: 'tipo', label: 'Tipo', type: 'select', options: [['egreso', 'Egreso'], ['ingreso', 'Ingreso']] }, { k: 'fecha', label: 'Fecha', type: 'date', required: true },
+      campos: (row) => [{ k: 'tipo', label: 'Tipo', type: 'select', options: [['egreso', 'Egreso'], ['ingreso', 'Ingreso']] }, { k: 'fecha', label: 'Fecha', type: 'date', required: true },
         { k: 'concepto', label: 'Concepto', type: 'text', required: true, full: true }, { k: 'categoria', label: 'Categoría', type: 'select', options: opcionesCat(caja) }, { k: 'monto', label: 'Monto', type: 'money', required: true },
-        ...(proys.length ? [{ k: 'proyecto_id', label: 'Proyecto (obra)', type: 'select', options: RO.optsProyectos(proys, row?.proyecto_id) }] : []), { k: 'observaciones', label: 'Observaciones', type: 'long' }],
-      columns: [{ label: 'Fecha', html: (m) => C.day(m.fecha) }, { label: 'Concepto', main: true, html: (m) => `${m.anulado_at ? `<s class="text-body-secondary">${esc(m.concepto)}</s> <span class="badge text-bg-secondary">Anulado</span>` : esc(m.concepto)}${m.anulado_motivo ? `<div class="small text-body-secondary fw-normal fst-italic">${esc(m.anulado_motivo)}</div>` : ''}<div class="small text-body-secondary fw-normal">${esc(m.categoria || '')}${m.proyecto ? ` · ${esc(m.proyecto)}` : ''}${m.pago_id ? ' · <i class="bi bi-wallet2"></i> cuota' : ''}${m.traslado ? ' · <i class="bi bi-arrow-left-right"></i> traslado' : ''}</div>` },
-        { label: 'Monto', cls: 'text-end', html: (m) => (m.anulado_at ? `<s class="text-body-secondary">${m.tipo === 'egreso' ? '−' : '+'}${C.money(m.monto_anulado)}</s>` : `<b class="${m.tipo === 'egreso' ? 'text-danger' : 'text-success'}">${m.tipo === 'egreso' ? '−' : '+'}${C.money(m.monto)}</b>`) }],
-      // Ingreso de una cuota: su comprobante y su edición son los de la cuota (solo quien tiene Cuotas)
-      rowActions: (m) => (m.pago_id ? (CUO ? `${m.cuota?.comprobante ? `<a class="btn btn-sm btn-light" href="/api/cuotas/pagos/${m.pago_id}/comprobante" target="_blank" rel="noopener" title="Ver comprobante de la cuota"><i class="bi bi-paperclip"></i></a>` : ''}
-          ${W ? ` <button class="btn btn-sm btn-light" data-act="csubir" title="${m.cuota?.comprobante ? 'Cambiar' : 'Subir'} comprobante"><i class="bi bi-upload"></i></button> <button class="btn btn-sm btn-light" data-act="ceditar" title="Editar la cuota"><i class="bi bi-pencil"></i></button>` : ''}`
-          : '<span class="small text-body-secondary" title="Solo quien tiene Cuotas la edita"><i class="bi bi-lock"></i></span>')
-        : `${m.comprobante ? `<a class="btn btn-sm btn-light" href="/api/cajas/movimientos/${m.id}/comprobante" target="_blank" rel="noopener" title="Ver comprobante"><i class="bi bi-paperclip"></i></a>` : ''}${W && !m.anulado_at ? ` <button class="btn btn-sm btn-light" data-act="subir" title="Adjuntar comprobante"><i class="bi bi-upload"></i></button>` : ''}${W ? (m.anulado_at
-          ? ` <button class="btn btn-sm btn-outline-success" data-act="reactivar" title="Reactivar: vuelve a contar"><i class="bi bi-arrow-counterclockwise"></i></button>`
-          : ` <button class="btn btn-sm btn-light text-danger" data-act="anular" title="Anular (tachar): no se dio"><i class="bi bi-slash-circle"></i></button>`) : ''}`),
-      onRow: (m) => { if (m.anulado_at) { toast('Está anulado: reactívalo para editarlo', false); return false; } if (!m.pago_id) return true; if (CUO && W) editarCuota(m); return false; },
-      onAction: async (a, m) => {
-        if (a === 'ceditar') return editarCuota(m);
-        if (a === 'anular') {
-          const out = await C.form({ title: `Anular «${m.concepto}»`, fields: [{ k: 'motivo', label: 'Por qué (no se dio, se devolvió, quedó repetido…)', type: 'text', full: true }], okText: 'Anular' });
-          if (!out) return;
-          try { await api(`/api/cajas/movimientos/${m.id}/anular`, { method: 'POST', body: out }); toast(m.traslado ? 'Traslado anulado (las dos cajas)' : 'Movimiento anulado: ya no suma'); await cargar(); } catch (x) { toast(x.message, false); }
-          return;
-        }
-        if (a === 'reactivar') { try { await api(`/api/cajas/movimientos/${m.id}/reactivar`, { method: 'POST' }); toast('Movimiento reactivado'); await cargar(); } catch (x) { toast(x.message, false); } return; }
-        if (a !== 'subir' && a !== 'csubir') return;
-        const f = await RO.elegirArchivo(); if (!f) return;
-        try { await RO.subir(a === 'csubir' ? `/api/cuotas/pagos/${m.pago_id}/comprobante` : `/api/cajas/movimientos/${m.id}/comprobante`, f); toast('Comprobante adjunto'); tabla.load(); } catch (x) { toast(x.message, false); }
-      } });
-    tabla.load();
-    pintarAnulados();
-  }
-  /* ---------- Anulados de la caja (movimientos y cuotas de socios): se ven y se reactivan ---------- */
-  async function pintarAnulados() {
-    const el = view.querySelector('[data-anulados]'); if (!el) return;
-    let d; try { d = await api(`/api/cajas/anulados?caja=${caja}`); } catch { el.innerHTML = ''; return; }
-    if (!d.rows.length) { el.innerHTML = ''; return; }
-    let abierto = false; try { abierto = sessionStorage.getItem('ro_anul') === '1'; } catch (_) {}
-    el.innerHTML = `<details class="dw-card mt-3" ${abierto ? 'open' : ''}><summary class="fw-semibold"><i class="bi bi-slash-circle me-1 text-danger"></i>Anulados <span class="badge text-bg-secondary">${d.rows.length}</span> <span class="small text-body-secondary fw-normal">· no suman; se pueden reactivar</span></summary>
-      <div class="table-responsive mt-2"><table class="table table-sm align-middle mb-0"><tbody>${d.rows.map((m) => `<tr>
-        <td class="small text-nowrap">${C.day(m.fecha)}</td><td><s class="text-body-secondary">${esc(m.concepto)}</s>${m.origen === 'cuota' ? ' <span class="badge text-bg-light border">cuota</span>' : ''}${m.traslado ? ' <span class="badge text-bg-light border">traslado</span>' : ''}
-          <div class="small text-body-secondary">${esc(m.categoria || '')}${m.motivo ? ` · <i>${esc(m.motivo)}</i>` : ''}</div></td>
-        <td class="text-end text-nowrap"><s class="text-body-secondary">${m.tipo === 'egreso' ? '−' : '+'}${C.money(m.monto)}</s></td>
-        <td class="text-end">${W && (m.origen === 'movimiento' || CUO) ? `<button class="btn btn-sm btn-outline-success text-nowrap" data-react="${m.origen}:${m.id}"><i class="bi bi-arrow-counterclockwise me-1"></i>Reactivar</button>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
-    el.querySelector('details').addEventListener('toggle', (e) => { try { sessionStorage.setItem('ro_anul', e.target.open ? '1' : '0'); } catch (_) {} });
-  }
-
-  async function editarCuota(m) {
-    const out = await C.form({ title: `Editar cuota · ${m.socio || ''}`, fields: [{ k: 'monto', label: 'Monto', type: 'money', required: true }, { k: 'fecha', label: 'Fecha del pago', type: 'date', required: true },
-      { k: 'metodo', label: 'Método', type: 'select', options: [['transferencia', 'Transferencia'], ['nequi', 'Nequi'], ['daviplata', 'Daviplata'], ['efectivo', 'Efectivo'], ['bre-b', 'Bre-B'], ['otro', 'Otro']] },
-      { k: 'observaciones', label: 'Observaciones', type: 'long' }], values: { monto: m.monto, fecha: m.fecha, metodo: m.cuota?.metodo || 'transferencia', observaciones: m.cuota?.observaciones || '' }, okText: 'Guardar' });
-    if (!out) return;
-    try { await api(`/api/cuotas/pagos/${m.pago_id}`, { method: 'PATCH', body: out }); toast('Cuota actualizada (también en Cuotas)'); await cargar(); } catch (x) { toast(x.message, false); }
+        ...(proys.length ? [{ k: 'proyecto_id', label: 'Proyecto (obra)', type: 'select', options: RO.optsProyectos(proys, row?.proyecto_id) }] : []), { k: 'observaciones', label: 'Notas', type: 'long' }] });
   }
 
   async function resumen() {
-    const q = anio ? `?anio=${anio}` : '';
-    [res, pro, may] = await Promise.all([api(`/api/cajas/resumen${q}`), api(`/api/cajas/proyectado${q}`).catch(() => null), api(`/api/cajas/mayor${q}`).catch(() => null)]);
-    anio = res.anio;
-    pintarCajas();
+    const q = anio ? `?anio=${anio}` : '', k = caja;
+    const [r, x] = await Promise.all([api(`/api/cajas/resumen${q}`), api(k === 'menor' ? `/api/cajas/proyectado${q}` : `/api/cajas/mayor${q}`).catch(() => null)]);
+    res = r; anio = r.anio; if (k === 'menor') pro = x; else may = x;
+    if (k === caja) pintarCajas();
   }
   async function cargar() { await resumen(); pintarTabla(); }
 
@@ -413,7 +366,7 @@ DW.ready.then(async (me) => {
     <div class="row g-3 mb-3 align-items-start">
       <div class="col-lg-8" data-col="dist" hidden><div class="dw-card" data-dist></div></div>
       <div class="col-lg-4" data-col="inv"><div class="dw-card"><div class="ro-h mt-0" data-cats-t>Inversión del club · año rotario</div><div data-cats></div><div data-olista></div></div></div></div>
-    <h2 class="h6 mb-2" data-tit></h2><div data-movs></div><div data-anulados></div><div data-cajita></div>`;
+    <h2 class="h6 mb-2" data-tit></h2><div data-movs></div><div data-cajita></div>`;
   view.addEventListener('click', async (e) => {
     const y = e.target.closest('[data-ay]'); if (y) { anio += Number(y.dataset.ay); return resumen(); }
     const rp = e.target.closest('[data-rpagar]'); if (rp) return pagarRubro(rp.dataset.rpagar);
@@ -424,8 +377,6 @@ DW.ready.then(async (me) => {
     const re = e.target.closest('[data-reditar]'); if (re) return editarValor(re.dataset.reditar);
     if (e.target.closest('[data-ragregar]')) return agregar();
     if (e.target.closest('[data-nanio]')) return prepararAnio();
-    const ra = e.target.closest('[data-react]');
-    if (ra) { const [o, id] = ra.dataset.react.split(':'); try { await api(o === 'cuota' ? `/api/cuotas/pagos/${id}/reactivar` : `/api/cajas/movimientos/${id}/reactivar`, { method: 'POST', body: {} }); toast(o === 'cuota' ? 'Cuota reactivada: volvió a la Caja menor' : 'Movimiento reactivado'); await cargar(); } catch (x) { toast(x.message, false); } return; }
     const bv = e.target.closest('[data-bventas]'); if (bv) return ventasBono(Number(bv.dataset.bventas));
     if (e.target.closest('[data-nanio-no]')) { try { localStorage.setItem(`ro_nanio_${me.business.id}_${pro.anio}`, '1'); } catch (_) {} view.querySelector('[data-nuevo]').innerHTML = ''; return; }
     const b = e.target.closest('[data-caja]'); if (!b || b.dataset.caja === caja) return;
