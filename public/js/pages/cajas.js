@@ -95,16 +95,20 @@ DW.ready.then(async (me) => {
     const top = view.querySelector('[data-otop]'), lista = view.querySelector('[data-olista]');
     const menor = caja === 'menor' && !!pro;
     view.querySelector('[data-cats-t]').hidden = menor; view.querySelector('[data-cats]').hidden = menor;
-    if (!menor) { top.innerHTML = ''; lista.innerHTML = ''; return; }
-    const p = pro;
+    const dist = view.querySelector('[data-dist]');
+    if (!menor) { top.innerHTML = ''; lista.innerHTML = ''; dist.innerHTML = ''; dist.hidden = true; return; }
+    const p = pro, pct = Math.round((p.pagado / (p.total_obligaciones || 1)) * 100);
     top.innerHTML = `<div class="ro-h mt-0">Obligaciones · año rotario ${esc(p.nombre)}</div>
-      <div class="d-flex align-items-baseline gap-2 flex-wrap"><span class="ro-saldo" style="font-size:1.5rem">${C.money(p.total_obligaciones)}</span><span class="small text-body-secondary">pagado ${C.money(p.pagado)}</span></div>
+      <div class="d-flex align-items-baseline gap-2 flex-wrap"><span class="ro-saldo" style="font-size:1.5rem">${C.money(p.total_obligaciones)}</span><span class="small text-body-secondary">en total · ${pct}% pagado</span></div>
       ${C.meter(p.pagado, p.total_obligaciones || 1)}
-      <div class="small mt-1">Por pagar <b>${C.money(p.por_pagar)}</b> · en caja ${C.money(p.saldo)} · ${p.falta ? `<b class="text-danger">faltan ${C.money(p.falta)}</b>` : '<b class="text-success">alcanza</b>'}</div>
-      ${p.cuota_mes ? `<div class="small text-body-secondary">Cuotas de socios proyectadas: ${C.money(p.cuota_mes)} al mes${p.meses_para_cubrir ? ` · cubren lo que falta en ${p.meses_para_cubrir} ${p.meses_para_cubrir === 1 ? 'mes' : 'meses'}` : ''}</div>` : ''}
-      ${delDistrito(p)}<div data-myr></div>
+      <div class="ro-ob mt-2"><div><span>Pagado</span><b>${C.money(p.pagado)}</b></div><div><span>Por pagar</span><b>${C.money(p.por_pagar)}</b></div><div><span>En caja</span><b>${C.money(p.saldo)}</b></div>
+        <div class="${p.falta ? 'bad' : 'ok'}"><span>${p.falta ? 'Faltan' : 'Alcanza'}</span><b>${p.falta ? C.money(p.falta) : '<i class="bi bi-check-lg"></i>'}</b></div></div>
+      ${p.cuota_mes ? `<div class="small text-body-secondary mt-2"><i class="bi bi-people me-1"></i>Cuotas de socios proyectadas: ${C.money(p.cuota_mes)} al mes${p.meses_para_cubrir ? ` · cubren lo que falta en ${p.meses_para_cubrir} ${p.meses_para_cubrir === 1 ? 'mes' : 'meses'}` : ''}</div>` : ''}
       <div class="ro-h">Inversión del club</div>`;
-    myRotary(top.querySelector('[data-myr]'));
+    const dd = delDistrito(p);
+    dist.hidden = false;
+    dist.innerHTML = `<div class="dw-card mb-3">${dd}<div data-myr></div></div>`;
+    myRotary(dist.querySelector('[data-myr]')).then(() => { if (!dd && !myr.length) dist.hidden = true; });
     lista.innerHTML = `<div class="ro-rubros">${p.rubros.map((r) => `<div class="ro-rubro">
         <div class="d-flex align-items-center gap-2"><b class="flex-grow-1 text-truncate small" title="${esc(r.categoria)}">${esc(r.categoria)}</b>${C.chip(...OEST[r.estado])}</div>
         <div class="d-flex justify-content-between small"><span>${C.money(r.pagado)}${r.valor ? ` de ${C.money(r.valor)}` : ' invertido'}</span>${r.valor_distrito ? `<span class="text-body-secondary" title="Cuota distrital">incl. distrito ${C.money(r.valor_distrito)}</span>` : ''}</div>
@@ -166,7 +170,7 @@ DW.ready.then(async (me) => {
         <div class="small d-flex justify-content-between mt-2"><span>Pagado ${C.money(b.pagado)}</span><span>${C.num(b.vendidos)} vendidos</span></div>${C.meter(b.pagado, b.total || 1)}
         ${b.pago ? `<div class="mt-2">${RO.fichaPago(b.pago, { compacta: true })}</div>` : ''}
         ${W && b.estado !== 'pagada' ? `<button class="btn btn-primary btn-sm mt-2" data-bpagar="${b.id}"><i class="bi bi-cash me-1"></i>Registrar pago · ${C.money(b.saldo)}</button>` : ''}</div>`;
-    return `<div class="ro-h"><i class="bi bi-diagram-3 me-1"></i>Del distrito</div><div class="small text-body-secondary mb-2">Lo que el club le paga al distrito: la cuota distrital o de representación (con sus formas de pago) y los bonos. Al pagar desde aquí, sale de la Caja menor y queda en Movimientos con su comprobante.</div><div class="d-grid gap-2">${cs.map(cuota).join('')}${bs.map(bono).join('')}</div>`;
+    return `<div class="ro-h mt-0"><i class="bi bi-diagram-3 me-1"></i>Del distrito</div><div class="small text-body-secondary mb-3">Lo que el club le paga al distrito: la cuota distrital o de representación (con sus formas de pago) y los bonos. Al pagar desde aquí, sale de la Caja menor y queda en Movimientos con su comprobante.</div><div class="ro-dgrid">${cs.map(cuota).join('')}${bs.map(bono).join('')}</div>`;
   }
   async function pagarDistrito(url, titulo, monto) {
     const out = await C.form({ title: titulo, fields: [{ k: 'monto', label: 'Monto', type: 'money', required: true }, { k: 'fecha', label: 'Fecha del pago', type: 'date', required: true }], values: { monto, fecha: C.todayCo() }, okText: 'Registrar pago' });
@@ -251,17 +255,19 @@ DW.ready.then(async (me) => {
   view.innerHTML = `<style>.ro-modo-cajita>:not([data-cajita]):not(style){display:none!important}.ro-cajas{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));margin-bottom:16px}
     .ro-caja{display:grid;gap:4px;text-align:left;padding:16px;border-radius:16px;border:2px solid var(--bs-border-color);background:var(--bs-body-bg);color:inherit}
     .ro-caja.on{border-color:var(--dw-p);background:linear-gradient(160deg,rgba(var(--dw-p-rgb),.12),var(--bs-body-bg) 70%)}.ro-caja.on i{color:var(--dw-p)}.ro-saldo{font-size:1.8rem;font-weight:700;font-variant-numeric:tabular-nums}
-    .ro-dist{padding:12px;border-radius:14px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg)}
+    .ro-dgrid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start}
+    .ro-dist{padding:14px;border-radius:14px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg)}
     .ro-plan{display:flex;gap:6px;overflow-x:auto}.ro-plan>span{flex:none;display:flex;flex-direction:column;align-items:center;min-width:74px;padding:6px;border-radius:10px;border:1px solid var(--bs-border-color);font-size:.72rem;position:relative}
     .ro-plan>span b{font-size:.95rem}.ro-plan>span small{font-weight:600}.ro-plan>span.ok{border-color:#198754;background:rgba(25,135,84,.08)}.ro-plan>span.bad{border-color:#dc3545;background:rgba(220,53,69,.06)}
     .ro-plan>span i{position:absolute;top:3px;right:5px;color:#198754}
     .ro-rubros{display:grid;gap:8px;max-height:250px;overflow-y:auto;padding-right:4px}.ro-rubro{padding:8px 10px;border-radius:12px;border:1px solid var(--bs-border-color);background:rgba(var(--dw-p-rgb),.03)}
-    .ro-ob{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ro-ob>div{flex:1;min-width:120px;padding:10px 12px;border-radius:12px;background:rgba(var(--dw-p-rgb),.06)}.ro-ob>i{color:var(--bs-secondary-color)}
+    .ro-ob{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ro-ob>div{flex:1 1 calc(50% - 8px);min-width:110px;padding:10px 12px;border-radius:12px;background:rgba(var(--dw-p-rgb),.06)}.ro-ob>i{color:var(--bs-secondary-color)}
     .ro-ob span{display:block;font-size:.75rem;color:var(--bs-secondary-color)}.ro-ob b{font-size:1.25rem;font-variant-numeric:tabular-nums}
     .ro-ob .ok{background:rgba(25,135,84,.12)}.ro-ob .ok b{color:var(--bs-success)}.ro-ob .bad{background:rgba(220,53,69,.12)}.ro-ob .bad b{color:var(--bs-danger)}</style>
     <div class="ro-cajas" data-cajas></div><div data-revision></div>
-    <div class="row g-3 mb-3"><div class="col-md-7"><div class="dw-card h-100"><div class="d-flex align-items-center gap-2 mb-2" data-flujo-t></div><div data-flujo></div><div class="small text-body-secondary mt-1" data-tot></div></div></div>
-      <div class="col-md-5"><div class="dw-card h-100 d-flex flex-column"><div data-otop></div><div class="ro-h mt-0" data-cats-t>Inversión del club · año rotario</div><div data-cats></div><div data-olista></div></div></div></div>
+    <div class="row g-3 mb-3"><div class="col-lg-7"><div class="dw-card h-100"><div class="d-flex align-items-center gap-2 mb-2" data-flujo-t></div><div data-flujo></div><div class="small text-body-secondary mt-1" data-tot></div></div></div>
+      <div class="col-lg-5"><div class="dw-card h-100 d-flex flex-column"><div data-otop></div><div class="ro-h mt-0" data-cats-t>Inversión del club · año rotario</div><div data-cats></div><div data-olista></div></div></div></div>
+    <div data-dist hidden></div>
     <h2 class="h6 mb-2" data-tit></h2><div data-movs></div><div data-cajita></div>`;
   view.addEventListener('click', async (e) => {
     const y = e.target.closest('[data-ay]'); if (y) { anio += Number(y.dataset.ay); return resumen(); }
