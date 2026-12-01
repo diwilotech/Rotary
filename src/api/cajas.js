@@ -114,6 +114,29 @@ export function routes(r) {
     return json(await proyeccion(c.env, c.businessId, anio));
   });
 
+  // Caja mayor (Obras): proyectos que se alimentan de ella (aporte del club con caja mayor o egresos de la caja con ese proyecto),
+  // lo comprometido (aportes), lo gastado (egresos de la caja, total y del año) y lo que falta frente al saldo de la caja.
+  r.get('/api/cajas/mayor', `manager:${MOD}`, async (c) => {
+    const anio = anioDe(c.url.searchParams.get('anio')), d = `${anio}-07-01`, h = `${anio + 1}-07-01`;
+    const [rows, sinp, s] = await Promise.all([
+      all(c.env, `SELECT p.id, p.nombre, p.estado, p.presupuesto, p.fecha_inicio, p.fecha_fin,
+          COALESCE((SELECT SUM(a.monto) FROM ro_proyecto_aportes a WHERE a.business_id = p.business_id AND a.proyecto_id = p.id AND a.origen = 'club' AND COALESCE(a.caja, 'mayor') = 'mayor'), 0) comprometido,
+          COALESCE((SELECT SUM(CASE WHEN m.tipo = 'egreso' THEN m.monto ELSE -m.monto END) FROM ro_movimientos m WHERE m.business_id = p.business_id AND m.proyecto_id = p.id AND m.caja = 'mayor' AND m.traslado IS NULL), 0) gastado,
+          COALESCE((SELECT SUM(CASE WHEN m.tipo = 'egreso' THEN m.monto ELSE -m.monto END) FROM ro_movimientos m WHERE m.business_id = p.business_id AND m.proyecto_id = p.id AND m.caja = 'mayor' AND m.traslado IS NULL AND m.fecha >= ? AND m.fecha < ?), 0) gastado_anio,
+          (SELECT COUNT(*) FROM ro_movimientos m WHERE m.business_id = p.business_id AND m.proyecto_id = p.id AND m.caja = 'mayor' AND m.fecha >= ? AND m.fecha < ?) movs_anio
+        FROM ro_proyectos p WHERE p.business_id = ?`, d, h, d, h, c.businessId),
+      one(c.env, "SELECT COALESCE(SUM(monto), 0) total, COUNT(*) n FROM ro_movimientos WHERE business_id = ? AND caja = 'mayor' AND tipo = 'egreso' AND traslado IS NULL AND proyecto_id IS NULL AND fecha >= ? AND fecha < ?", c.businessId, d, h),
+      saldos(c.env, c.businessId),
+    ]);
+    const abierto = (p) => ['propuesta', 'planeacion', 'en_curso'].includes(p.estado);
+    const proyectos = rows.filter((p) => p.comprometido > 0 || p.gastado !== 0 || p.movs_anio).filter((p) => abierto(p) || p.movs_anio)
+      .map(({ movs_anio, ...p }) => ({ ...p, abierto: abierto(p), por_gastar: abierto(p) ? Math.max(0, p.comprometido - p.gastado) : 0 }))
+      .sort((a, b) => b.abierto - a.abierto || b.comprometido - a.comprometido || b.gastado - a.gastado);
+    const comprometido = proyectos.filter((p) => p.abierto).reduce((t, p) => t + p.comprometido, 0), porGastar = proyectos.reduce((t, p) => t + p.por_gastar, 0);
+    return json({ anio, nombre: `${anio}-${anio + 1}`, saldo: s.mayor, comprometido, gastado_anio: proyectos.reduce((t, p) => t + p.gastado_anio, 0) + sinp.total,
+      por_gastar: porGastar, falta: Math.max(0, porGastar - s.mayor), sin_proyecto: sinp, proyectos });
+  });
+
   // Obligaciones = rubros de «¿En qué se gasta?»: editar el valor del año y pagar (egreso de la Caja menor con esa categoría;
   // en «Obligaciones RI y Distrito» el pago se aplica a la cuota distrital pendiente más vieja). El comprobante se sube después
   // al movimiento creado (/api/cajas/movimientos/:id/comprobante).

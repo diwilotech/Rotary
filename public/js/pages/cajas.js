@@ -12,7 +12,7 @@ DW.ready.then(async (me) => {
   const [cat, proys] = await Promise.all([api('/api/cajas/categorias'), me.modules.some((m) => m.id === 'impacto') ? RO.proyectos() : []]);
   const ICON = { menor: 'bi-cup-hot', mayor: 'bi-bricks' };
   const corto = (m) => ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][+m.slice(5)];
-  let caja = ['menor', 'mayor'].includes(location.hash.slice(1)) ? location.hash.slice(1) : (() => { try { return localStorage.getItem('ro_caja') || 'menor'; } catch (_) { return 'menor'; } })(), res = null, pro = null, tabla = null, anio = null;
+  let caja = ['menor', 'mayor'].includes(location.hash.slice(1)) ? location.hash.slice(1) : (() => { try { return localStorage.getItem('ro_caja') || 'menor'; } catch (_) { return 'menor'; } })(), res = null, pro = null, may = null, tabla = null, anio = null;
   let cajita = location.hash === '#cajita';
   const elegir = (k) => {
     if (k === 'cajita') { cajita = true; view.classList.add('ro-modo-cajita'); return pintarCajita(); }
@@ -95,8 +95,11 @@ DW.ready.then(async (me) => {
     const top = view.querySelector('[data-otop]'), lista = view.querySelector('[data-olista]'), dist = view.querySelector('[data-dist]');
     const col = (k) => view.querySelector(`[data-col="${k}"]`), menor = caja === 'menor' && !!pro;
     view.querySelector('[data-cats-t]').hidden = menor; view.querySelector('[data-cats]').hidden = menor;
-    col('res').hidden = !menor; col('graf').className = menor ? 'col-lg-8' : 'col-12'; col('inv').className = menor ? 'col-lg-4' : 'col-12';
+    view.querySelector('[data-cats-t]').textContent = caja === 'mayor' ? 'En qué se gasta · año rotario' : 'Inversión del club · año rotario';
+    const conMayor = caja === 'mayor' && !!may;
+    col('res').hidden = !menor && !conMayor; col('graf').className = menor || conMayor ? 'col-lg-8' : 'col-12'; col('inv').className = menor || conMayor ? 'col-lg-4' : 'col-12';
     view.querySelector('[data-nuevo]').innerHTML = '';
+    if (conMayor) { lista.innerHTML = ''; return pintarMayor(top, dist, col); }
     if (!menor) { top.innerHTML = ''; lista.innerHTML = ''; dist.innerHTML = ''; col('dist').hidden = true; return; }
     const p = pro, pct = Math.round((p.pagado / (p.total_obligaciones || 1)) * 100);
     const deDist = p.rubros.filter((r) => r.distrito), totDist = deDist.reduce((t, r) => t + r.valor, 0), totClub = p.total_obligaciones - totDist;
@@ -122,6 +125,29 @@ DW.ready.then(async (me) => {
         : '<p class="small text-body-secondary mb-2">Sin inversiones este año. Agrega las que el club va a pagar (reconocimientos, camisetas, pines…).</p>'}
       ${W ? '<button class="btn btn-sm btn-link px-0" data-ragregar><i class="bi bi-plus-lg me-1"></i>Nueva inversión</button>' : ''}`;
     avisoNuevoAnio();
+  }
+  /* ---------- Caja mayor: obligaciones con los proyectos (comprometido vs. gastado) y la lista de proyectos que se alimentan de ella ---------- */
+  const PEST = { propuesta: ['free', 'Propuesta'], planeacion: ['soon', 'Planeación'], en_curso: ['ok', 'En curso'], finalizado: ['free', 'Finalizado'], cancelado: ['bad', 'Cancelado'] };
+  function pintarMayor(top, dist, col) {
+    const m = may, pct = m.comprometido ? Math.round(((m.comprometido - m.por_gastar) / m.comprometido) * 100) : 0;
+    top.innerHTML = `<div class="ro-h mt-0">Obligaciones · ${esc(m.nombre)}</div>
+      <div class="d-flex align-items-baseline gap-2 flex-wrap"><span class="ro-saldo" style="font-size:1.6rem">${C.money(m.comprometido)}</span><span class="small text-body-secondary">comprometido con proyectos${m.comprometido ? ` · ${pct}% gastado` : ''}</span></div>
+      ${m.comprometido ? C.meter(m.comprometido - m.por_gastar, m.comprometido) : ''}
+      <div class="ro-ob mt-2"><div><span>Gastado este año</span><b>${C.money(m.gastado_anio)}</b></div><div><span>Por gastar</span><b>${C.money(m.por_gastar)}</b></div><div><span>En caja</span><b>${C.money(m.saldo)}</b></div>
+        <div class="${m.falta ? 'bad' : 'ok'}"><span>${m.falta ? 'Faltan' : 'Alcanza'}</span><b>${m.falta ? C.money(m.falta) : '<i class="bi bi-check-lg"></i>'}</b></div></div>
+      <div class="ro-split mt-2"><span><i class="bi bi-kanban"></i>Proyectos abiertos <b>${m.proyectos.filter((p) => p.abierto).length}</b></span>${m.sin_proyecto.n ? `<span><i class="bi bi-question-circle"></i>Gastos sin proyecto <b>${C.money(m.sin_proyecto.total)}</b></span>` : ''}</div>
+      ${m.sin_proyecto.n ? `<div class="small text-body-secondary mt-2"><i class="bi bi-info-circle me-1"></i>${m.sin_proyecto.n} egreso${m.sin_proyecto.n > 1 ? 's' : ''} de este año sin proyecto: edítalos en Movimientos y elige su proyecto.</div>` : ''}`;
+    col('dist').hidden = false;
+    const imp = me.modules.some((x) => x.id === 'impacto');
+    dist.innerHTML = `<div class="d-flex align-items-center gap-2 mb-2"><div class="ro-h m-0 flex-grow-1"><i class="bi bi-bricks me-1"></i>Proyectos de la Caja mayor</div>${imp ? '<a class="small" href="/staff/impacto.html">Ir a Impacto</a>' : ''}</div>
+      <div class="small text-body-secondary mb-3">Los proyectos con aporte del club desde esta caja o con gastos en ella. Comprometido = el aporte del club; llevan = lo que ha salido de la caja para el proyecto.</div>
+      ${m.proyectos.length ? `<div class="ro-proys">${m.proyectos.map((p) => `<div class="ro-proy">
+        <div class="d-flex align-items-start gap-2"><div class="flex-grow-1 min-w-0">${imp ? `<a class="ro-rubro__n d-block text-reset text-decoration-none" href="/staff/impacto.html#p=${p.id}">${esc(p.nombre)}</a>` : `<div class="ro-rubro__n">${esc(p.nombre)}</div>`}
+          <div class="small text-body-secondary">${[p.fecha_inicio ? C.day(p.fecha_inicio) : '', p.fecha_fin ? `a ${C.day(p.fecha_fin)}` : ''].filter(Boolean).join(' ')}</div></div>${C.chip(...(PEST[p.estado] || ['free', p.estado]))}</div>
+        <div class="ro-rubro__v"><b>${C.money(p.gastado)}</b><span>${p.comprometido ? `llevan de ${C.money(p.comprometido)}` : 'llevan (sin aporte registrado)'}</span></div>
+        ${p.comprometido ? C.meter(p.gastado, p.comprometido) : ''}
+        <div class="ro-rubro__f small"><span>Este año ${C.money(p.gastado_anio)}</span>${p.abierto && p.comprometido ? `<span class="ms-auto ${p.por_gastar ? '' : 'text-success'}">${p.por_gastar ? `Faltan ${C.money(p.por_gastar)}` : 'Completo'}</span>` : ''}</div></div>`).join('')}</div>`
+        : `<p class="small text-body-secondary mb-0">Ningún proyecto se alimenta todavía de esta caja. Registra el aporte del club (Caja mayor) en el proyecto${imp ? ' desde Impacto' : ''} o elige el proyecto al registrar un egreso.</p>`}`;
   }
   /* ---------- Empezar el año rotario: inversiones del año anterior + proyectos que siguen ---------- */
   let nuevo = null;
@@ -298,7 +324,8 @@ DW.ready.then(async (me) => {
   }
 
   async function resumen() {
-    [res, pro] = await Promise.all([api(`/api/cajas/resumen${anio ? `?anio=${anio}` : ''}`), api(`/api/cajas/proyectado${anio ? `?anio=${anio}` : ''}`).catch(() => null)]);
+    const q = anio ? `?anio=${anio}` : '';
+    [res, pro, may] = await Promise.all([api(`/api/cajas/resumen${q}`), api(`/api/cajas/proyectado${q}`).catch(() => null), api(`/api/cajas/mayor${q}`).catch(() => null)]);
     anio = res.anio;
     pintarCajas();
   }
@@ -307,7 +334,7 @@ DW.ready.then(async (me) => {
   view.innerHTML = `<style>.ro-modo-cajita>:not([data-cajita]):not(style){display:none!important}.ro-cajas{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));margin-bottom:16px}
     .ro-caja{display:grid;gap:4px;text-align:left;padding:16px;border-radius:16px;border:2px solid var(--bs-border-color);background:var(--bs-body-bg);color:inherit}
     .ro-caja.on{border-color:var(--dw-p);background:linear-gradient(160deg,rgba(var(--dw-p-rgb),.12),var(--bs-body-bg) 70%)}.ro-caja.on i{color:var(--dw-p)}.ro-saldo{font-size:1.8rem;font-weight:700;font-variant-numeric:tabular-nums}
-    .ro-dgrid{display:grid;gap:12px}.ro-flujo>.dw-bars{flex:1 1 auto;height:auto;min-height:220px}.ro-split{display:grid;gap:4px;font-size:.82rem}.ro-split span{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--bs-border-color)}.ro-split b{margin-left:auto;font-variant-numeric:tabular-nums}.ro-split i{color:var(--dw-p)}.ro-dist .ro-ops{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}.ro-dist .ro-op{flex-direction:column;align-items:flex-start;gap:6px;height:100%}.ro-dist .ro-op>i{font-size:1.4rem}.ro-dist .ro-op__t{flex:1 1 auto;width:100%}.ro-dist .ro-op .btn{width:100%;margin-top:auto}
+    .ro-dgrid{display:grid;gap:12px}.ro-proys{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}.ro-proy{display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px;border-radius:14px;border:1px solid var(--bs-border-color);border-left:4px solid var(--dw-p);background:rgba(var(--dw-p-rgb),.04)}.ro-flujo>.dw-bars{flex:1 1 auto;height:auto;min-height:220px}.ro-split{display:grid;gap:4px;font-size:.82rem}.ro-split span{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--bs-border-color)}.ro-split b{margin-left:auto;font-variant-numeric:tabular-nums}.ro-split i{color:var(--dw-p)}.ro-dist .ro-ops{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}.ro-dist .ro-op{flex-direction:column;align-items:flex-start;gap:6px;height:100%}.ro-dist .ro-op>i{font-size:1.4rem}.ro-dist .ro-op__t{flex:1 1 auto;width:100%}.ro-dist .ro-op .btn{width:100%;margin-top:auto}
     .ro-dist{padding:14px;border-radius:14px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg)}
     .ro-plan{display:flex;gap:6px;overflow-x:auto}.ro-plan>span{flex:none;display:flex;flex-direction:column;align-items:center;min-width:74px;padding:6px;border-radius:10px;border:1px solid var(--bs-border-color);font-size:.72rem;position:relative}
     .ro-plan>span b{font-size:.95rem}.ro-plan>span small{font-weight:600}.ro-plan>span.ok{border-color:#198754;background:rgba(25,135,84,.08)}.ro-plan>span.bad{border-color:#dc3545;background:rgba(220,53,69,.06)}

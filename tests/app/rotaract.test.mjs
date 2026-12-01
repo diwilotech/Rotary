@@ -545,6 +545,8 @@ export default async function ({ check, newBusiness, newMember }) {
   check('Finanzas: pagar la deja pagada y queda en Movimientos con comprobante', pr1.status === 201 && cp1.status === 200 && tod.rubros.find((r) => r.categoria === 'Pines')?.estado === 'pagada' && mov1?.comprobante === true && mov1.concepto === 'Pines de socios', JSON.stringify(mov1));
   check('Finanzas: la cuota distrital no es inversión del club (400) y B no ve el valor de A', (await A.app('/api/cajas/rubros', { method: 'PUT', body: { categoria: 'Obligaciones RI y Distrito', valor: 1 } })).status === 400
     && !(await B.app('/api/cajas/proyectado')).data.rubros.some((r) => r.categoria === 'Pines' && r.valor));
+  const cmy = await A.app('/api/cajas/mayor');
+  check('Caja mayor: obligaciones con proyectos (comprometido, por gastar, saldo)', cmy.status === 200 && Array.isArray(cmy.data.proyectos) && typeof cmy.data.por_gastar === 'number' && typeof cmy.data.saldo === 'number' && (await (await newMember(A.id, 'staff')).app('/api/cajas/mayor')).status === 403, JSON.stringify(cmy.data).slice(0, 300));
   /* Inversiones del club: nombre propio, cambiar nombre, quitar del año y preparar el año siguiente */
   await A.app('/api/cajas/rubros', { method: 'PUT', body: { categoria: 'Kit de bienvenida', anio: anioR, valor: 30000 } });
   const ren = await A.app('/api/cajas/rubros', { method: 'PUT', body: { categoria: 'Kit de socios', antes: 'Kit de bienvenida', anio: anioR, valor: 40000 } });
