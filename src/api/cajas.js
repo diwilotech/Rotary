@@ -60,7 +60,8 @@ export const ENTITIES = {
     async decorate(c, rows) {
       if (!rows.length) return rows;
       const ids = (k) => [...new Set(rows.map((m) => m[k]).filter(Boolean))];
-      const de = (tabla, cols, xs) => (xs.length ? all(c.env, `SELECT ${cols} FROM ${tabla} WHERE business_id = ? AND id IN (${xs.map(() => '?').join(',')})`, c.businessId, ...xs) : []);
+      // D1 acepta máx. 100 parámetros por consulta: de a 90 ids
+      const de = async (tabla, cols, xs) => { const out = []; for (let i = 0; i < xs.length; i += 90) { const g = xs.slice(i, i + 90); out.push(...await all(c.env, `SELECT ${cols} FROM ${tabla} WHERE business_id = ? AND id IN (${g.map(() => '?').join(',')})`, c.businessId, ...g)); } return out; };
       const [ps, ss, pg] = await Promise.all([de('ro_proyectos', 'id, nombre', ids('proyecto_id')), de('ro_socios', 'id, nombre', ids('socio_id')),
         de('ro_pagos', 'id, metodo, estado, comprobante_key, comprobante_url, observaciones', ids('pago_id'))]);
       return rows.map(({ comprobante_key: ck, ...m }) => {
