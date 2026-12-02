@@ -16,7 +16,9 @@ export const POLICY_VERSION = '2026-10';
 export async function startSession(c, userId) {
   const businesses = await userBusinesses(c.env, userId), et = await etiquetas(c.env, businesses);
   const token = await createSession(c.env, userId, businesses.length === 1 ? businesses[0].id : null);
-  return json({ ok: true, businesses: businesses.map((b) => ({ ...publicBusiness(b), ...et[b.id] })) }, 200, { 'set-cookie': sessionCookie(token, c.req) });
+  // Solicitudes de ingreso que la junta aún no aprueba (para avisarle a quien entra y todavía no tiene club)
+  const pendientes = businesses.length ? [] : (await db(c.env).all("SELECT b.name FROM ro_socios s JOIN businesses b ON b.id = s.business_id WHERE s.user_id = ? AND s.aprobacion = 'pendiente'", userId)).map((x) => x.name);
+  return json({ ok: true, businesses: businesses.map((b) => ({ ...publicBusiness(b), ...et[b.id] })), pendientes }, 200, { 'set-cookie': sessionCookie(token, c.req) });
 }
 
 const publicBusiness = (b) => ({ id: b.id, name: b.name, slug: b.slug, role: b.role, readOnly: isExpired(b.paid_until) });

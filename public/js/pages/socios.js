@@ -312,15 +312,38 @@ DW.ready.then(async (me) => {
   }
 
   async function cargar() {
-    rows = await RO_.socios(true);
+    rows = (await RO_.socios(true)).filter((x) => x.aprobacion !== 'pendiente');   // las solicitudes van aparte, arriba
     pintar();
+    if (M) solicitudes();
+  }
+
+  // Solicitudes de ingreso (registro sin enlace personal): la junta aprueba o rechaza
+  async function solicitudes() {
+    const box = view.querySelector('[data-solicitudes]'); if (!box) return;
+    let d; try { d = await api('/api/socios/solicitudes'); } catch (_) { box.innerHTML = ''; return; }
+    if (!d.rows.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="dw-card mb-3 border-warning" id="solicitudes"><div class="ro-h mt-0"><i class="bi bi-person-raised-hand me-1"></i>Solicitudes para entrar al club (${d.rows.length})</div>
+      ${d.rows.map((x) => `<div class="d-flex flex-wrap align-items-center gap-2 py-2 border-top">${RO_.avatar({ nombre: x.nombre, foto: x.foto }, 40)}
+        <div class="flex-grow-1 min-w-0"><b>${esc(x.nombre)}</b><div class="small text-body-secondary">${[x.email, x.telefono, x.documento ? `CC ${esc(x.documento)}` : ''].filter(Boolean).map(esc).join(' · ')}</div>
+          <div class="small">${x.nuevo ? '<span class="badge text-bg-light">Persona nueva</span>' : `<span class="badge text-bg-info">Ya tenía ficha${x.coincidio ? ` (coincide por ${esc(x.coincidio)})` : ''}</span>`}${x.traslado === 'si' ? ' <span class="badge text-bg-warning">Pide trasladarse desde otro club</span>' : ''}</div></div>
+        ${RO_APP ? '' : `<button class="btn btn-sm btn-success" data-aprobar="${x.id}"><i class="bi bi-check-lg me-1"></i>Aprobar</button><button class="btn btn-sm btn-outline-danger" data-rechazar="${x.id}">Rechazar</button>`}</div>`).join('')}</div>`;
+    if (location.hash === '#solicitudes') box.scrollIntoView({ behavior: 'smooth' });
   }
 
   view.innerHTML = `<style>.ro-grupo>summary{list-style:none;cursor:pointer}.ro-grupo>summary::-webkit-details-marker{display:none}.ro-grupo>summary::before{content:"\\F285";font-family:bootstrap-icons;display:inline-block;margin-right:6px;transition:transform .15s}.ro-grupo[open]>summary::before{transform:rotate(90deg)}</style>
-    <div class="mb-2" data-buscar><input class="form-control" placeholder="Buscar socio, cargo o profesión…" style="max-width:340px" aria-label="Buscar socio"></div>
+    <div data-solicitudes></div><div class="mb-2" data-buscar><input class="form-control" placeholder="Buscar socio, cargo o profesión…" style="max-width:340px" aria-label="Buscar socio"></div>
     <div class="d-flex flex-wrap gap-1 align-items-center mb-3" data-chips></div><div data-lista></div>`;
   view.querySelector('[data-buscar] input').addEventListener('input', (e) => { filtro = e.target.value.trim(); pintarSocios(); });
   view.addEventListener('click', async (e) => {
+    const ap = e.target.closest('[data-aprobar]');
+    if (ap) { ap.disabled = true; try { await api(`/api/socios/solicitudes/${ap.dataset.aprobar}/aprobar`, { method: 'POST', body: {} }); toast('Aprobado: ya puede entrar al club'); await cargar(); } catch (x) { ap.disabled = false; toast(x.message, false); } return; }
+    const rz = e.target.closest('[data-rechazar]');
+    if (rz) {
+      const out = await C.form({ title: 'Rechazar la solicitud', fields: [{ k: 'motivo', label: 'Motivo (le llega a la persona)', type: 'long' }], okText: 'Rechazar' });
+      if (!out) return;
+      try { await api(`/api/socios/solicitudes/${rz.dataset.rechazar}/rechazar`, { method: 'POST', body: { motivo: out.motivo || '' } }); toast('Solicitud rechazada'); await cargar(); } catch (x) { toast(x.message, false); }
+      return;
+    }
     const ch = e.target.closest('[data-chip]'); if (ch) { chip = ch.dataset.chip; return pintarSocios(); }
     if (e.target.closest('[data-completos]')) { completos = !completos; try { localStorage.setItem('ro_socios_completos', completos ? '1' : '0'); } catch (_) {} return pintarSocios(); }
     const vi = e.target.closest('[data-vista]'); if (vi) { vista = vi.dataset.vista; try { localStorage.setItem('ro_socios_vista', vista); } catch (_) {} return pintarSocios(); }

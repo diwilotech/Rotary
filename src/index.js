@@ -108,7 +108,7 @@ const worker = {
       // Enlace de registro de socios del club: siempre la página de ingreso (aunque haya sesión), que muestra «Únete a tu club»
       // Avisos por correo de un socio (enlace del pie del correo): página propia, sin sesión
       if (req.method === 'GET' && /^\/correo\/[0-9a-f]{32}$/.test(url.pathname)) return withHeaders(await asset(env, req, '/correo'), { ...SECURITY_HEADERS, 'cache-control': 'no-store' });
-      if (req.method === 'GET' && /^\/unirse\/[0-9a-f]{36}$/.test(url.pathname)) return withHeaders(await asset(env, req, '/'), { ...SECURITY_HEADERS, 'cache-control': 'no-store' });
+      if (req.method === 'GET' && (/^\/unirse\/[0-9a-f]{36}$/.test(url.pathname) || url.pathname === '/registrarme')) return withHeaders(await asset(env, req, '/'), { ...SECURITY_HEADERS, 'cache-control': 'no-store' });
       // Enlace público para que los invitados externos se registren a una reunión
       if (req.method === 'GET' && /^\/r\/[a-f0-9]{8,40}$/.test(url.pathname)) return withHeaders(await reunionesApi.paginaRegistro(env, url.pathname.slice(3)), SECURITY_HEADERS);
       // Código de las páginas de los módulos centrales

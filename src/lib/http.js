@@ -1,8 +1,9 @@
 export class HttpError extends Error {
-  constructor(status, message, code) {
+  constructor(status, message, code, extra) {
     super(message);
     this.status = status;
     this.code = code;
+    this.extra = extra;   // datos que acompañan el error (p. ej. las fichas con las que coincide quien se registra)
   }
 }
 
@@ -14,7 +15,7 @@ export function json(data, status = 200, headers = {}) {
 }
 
 export function errorResponse(err) {
-  if (err instanceof HttpError) return json({ error: err.message, code: err.code }, err.status);
+  if (err instanceof HttpError) return json({ ...(err.extra || {}), error: err.message, code: err.code }, err.status);
   console.error(err);
   return json({ error: 'Error interno del servidor' }, 500);
 }

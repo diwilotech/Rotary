@@ -20,6 +20,7 @@
       const err = new Error(data.error || `Error ${res.status}`);
       err.status = res.status;
       err.code = data.code;
+      err.data = data;
       throw err;
     }
     return data;

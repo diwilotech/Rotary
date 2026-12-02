@@ -39,7 +39,7 @@ if (window.top !== window.self) window.top.location.replace('/');
     if (data.businesses.length === 1) return location.replace('/');
     if (!data.businesses.length) {
       show('login');
-      $('login').querySelector('[data-err]').textContent = 'Tu cuenta no tiene ningún negocio activo.';
+      $('login').querySelector('[data-err]').textContent = data.pendientes?.length ? `Tu solicitud a ${data.pendientes.join(', ')} está esperando que la junta la apruebe. Te llegará un aviso.` : 'Tu cuenta no tiene ningún negocio activo.';
       return;
     }
     $('choose').querySelector('[data-list]').innerHTML = data.businesses.map((b) =>
@@ -106,11 +106,27 @@ if (window.top !== window.self) window.top.location.replace('/');
   }
 
   // Enlace de registro del club (o personal): tres pasos — 1 nombre (por partes, con estrella para el principal) · 2 datos · 3 cuenta
-  async function startRegistro(token) {
+  // Registro eligiendo el club (sin enlace): /registrarme muestra la lista; /registrarme?club=<id> abre el formulario de ese club
+  async function startElegir() {
     const f = $('registro'), err = f.querySelector('[data-err]');
     show('registro');
+    $('title').textContent = 'Únete a tu club'; $('sub').textContent = 'Elige tu club y llena tus datos';
+    f.querySelectorAll('.dl-pasos, [data-paso], [data-nav], [data-reg-google], [data-reg-o]').forEach((x) => { x.hidden = true; });
+    const el = f.querySelector('[data-elegir]'); el.hidden = false;
+    try {
+      const d = await api('/api/registro/clubes'), grupos = {};
+      for (const k of d.rows) (grupos[k.programa_nombre] ||= []).push(k);
+      el.querySelector('select').insertAdjacentHTML('beforeend', Object.entries(grupos).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((k) => `<option value="${esc(k.id)}">${esc(k.nombre)}</option>`).join('')}</optgroup>`).join(''));
+    } catch (ex) { err.textContent = ex.message; }
+    el.querySelector('select').onchange = (e) => { if (e.target.value) location.href = `/registrarme?club=${encodeURIComponent(e.target.value)}`; };
+  }
+
+  async function startRegistro(token, club) {
+    const f = $('registro'), err = f.querySelector('[data-err]');
+    const base = token ? `/api/registro/${encodeURIComponent(token)}` : `/api/registro/club/${encodeURIComponent(club)}`;
+    show('registro');
     let info;
-    try { info = await api(`/api/registro/${encodeURIComponent(token)}`); } catch (ex) {
+    try { info = await api(base); } catch (ex) {
       show('login'); mountTurnstile('login'); $('login').querySelector('[data-err]').textContent = ex.message; return;
     }
     $('title').textContent = `Únete a ${info.club}`;
@@ -141,7 +157,8 @@ if (window.top !== window.self) window.top.location.replace('/');
         f.querySelector('[data-yacuenta]').hidden = true;
       } catch (ex) { err.textContent = ex.message; }
     }
-    if (!google && cfg?.google) { gb.href = `${cfg.google}&registro=${encodeURIComponent(token)}`; gb.hidden = false; go.hidden = false; }
+    if (!google && cfg?.google) { gb.href = `${cfg.google}&registro=${encodeURIComponent(token || club)}`; gb.hidden = false; go.hidden = false; }
+    if (club) { f.querySelector('[data-yacuenta]').hidden = true; $('sub').textContent = `${info.programa_nombre} · la junta aprobará tu solicitud`; }
     if (info.menores) f.querySelector('[data-adulto]').textContent = 'Soy mayor de edad o tengo la autorización de mi madre, padre o acudiente.';
     f.fecha_nacimiento.max = new Date().toISOString().slice(0, 10);
 
@@ -159,7 +176,7 @@ if (window.top !== window.self) window.top.location.replace('/');
     pintarStars();
 
     // Pasos: no se avanza sin lo obligatorio del paso actual
-    let paso = 1, traslado;
+    let paso = 1, traslado, ficha;
     const valida = (n) => {
       if (n === 1) { if (f.primer_nombre.value.trim().length < 2) return 'Escribe tu primer nombre'; if (f.primer_apellido.value.trim().length < 2) return 'Escribe tu primer apellido'; }
       if (n === 2) { if (f.documento.value.replace(/\D/g, '').length < 5) return 'Escribe tu número de documento de identidad';
@@ -184,13 +201,29 @@ if (window.top !== window.self) window.top.location.replace('/');
     const enviar = async () => {
       const btn = f.querySelector('[data-sig]'); btn.disabled = true;
       try {
-        await api(`/api/registro/${encodeURIComponent(token)}`, { method: 'POST', body: {
+        const r = await api(base, { method: 'POST', body: {
           primer_nombre: f.primer_nombre.value, segundo_nombre: f.segundo_nombre.value, primer_apellido: f.primer_apellido.value, segundo_apellido: f.segundo_apellido.value,
           nombre_usual: usual.nombre, apellido_usual: usual.apellido, email: f.email.value, telefono: f.telefono.value, documento: f.documento.value,
-          fecha_nacimiento: f.fecha_nacimiento.value, password: google ? '' : f.password.value, google: google || undefined, consent: true, adult: true, traslado, turnstile: tsToken('registro') } });
+          fecha_nacimiento: f.fecha_nacimiento.value, password: google ? '' : f.password.value, google: google || undefined, ficha, consent: true, adult: true, traslado, turnstile: tsToken('registro') } });
+        if (r.pendiente) {   // sin enlace personal: la junta aprueba
+          f.querySelectorAll('.dl-pasos, [data-paso], [data-nav], [data-traslado], [data-coincide], [data-reg-google], [data-reg-o], [data-reg-gdatos]').forEach((x) => { x.hidden = true; });
+          $('title').textContent = '¡Solicitud enviada!';
+          $('sub').textContent = '';
+          f.querySelector('[data-enviado-t]').textContent = `La junta de ${r.club} revisará tu solicitud. Cuando la apruebe te llegará un aviso; después entra con tu correo y tu contraseña${google ? ' o con Google' : ''}.`;
+          f.querySelector('[data-enviado]').hidden = false;
+          return;
+        }
         location.replace('/');
       } catch (ex) {
         tsReset('registro');
+        if (ex.code === 'COINCIDE') {   // ya hay una ficha parecida en el club: ¿es esa persona?
+          const box = f.querySelector('[data-coincide]');
+          box.querySelector('[data-coincide-t]').textContent = ex.message;
+          box.querySelector('[data-coincide-l]').innerHTML = (ex.data?.fichas || []).map((x) => `<button type="button" class="dl-btn" data-fic="${Number(x.id)}">Sí, soy ${esc(x.nombre)}</button>`).join('');
+          box.hidden = false; f.querySelector('[data-nav]').hidden = true; f.querySelector('.dl-pasos').hidden = true;
+          f.querySelectorAll('[data-paso]').forEach((x) => { x.hidden = true; });
+          return;
+        }
         if (ex.code === 'TRASLADO') {   // ya es socio de otro club: ¿se pasa o queda en los dos?
           f.querySelector('[data-traslado-t]').textContent = ex.message;
           f.querySelector('[data-traslado]').hidden = false; f.querySelector('[data-nav]').hidden = true; f.querySelector('.dl-pasos').hidden = true;
@@ -204,6 +237,17 @@ if (window.top !== window.self) window.top.location.replace('/');
         if (ex.code === 'DOC') ir(2);
         err.textContent = ex.message;
       } finally { btn.disabled = false; }
+    };
+    f.querySelector('[data-coincide]').onclick = async (e) => {
+      const b = e.target.closest('[data-fic]'); if (!b) return;
+      ficha = Number(b.dataset.fic); f.querySelectorAll('[data-fic]').forEach((x) => { x.disabled = true; });
+      f.querySelector('[data-coincide]').hidden = true;
+      f.querySelector('[data-paso="3"]').hidden = false; f.querySelectorAll('[data-paso="3"] > :not(.dl-ts)').forEach((x) => { x.style.display = 'none'; });
+      for (let i = 0; i < 40 && !tsToken('registro') && widgets.registro !== undefined; i++) await new Promise((r) => setTimeout(r, 250));
+      await enviar();
+      f.querySelectorAll('[data-fic]').forEach((x) => { x.disabled = false; });
+      if (!f.querySelector('[data-enviado]').hidden || !f.querySelector('[data-traslado]').hidden) return;
+      f.querySelector('[data-nav]').hidden = false; f.querySelector('.dl-pasos').hidden = false; f.querySelectorAll('[data-paso="3"] > *').forEach((x) => { x.style.display = ''; }); ir(3);
     };
     f.querySelectorAll('[data-tras]').forEach((b) => { b.onclick = async () => {
       traslado = b.dataset.tras; f.querySelectorAll('[data-tras]').forEach((x) => { x.disabled = true; });
@@ -227,6 +271,7 @@ if (window.top !== window.self) window.top.location.replace('/');
   const route = () => {
     const h = new URLSearchParams(location.hash.slice(1)), token = h.get('invite'), reg = /^\/unirse\/([0-9a-f]{36})$/.exec(location.pathname)?.[1];
     if (reg) startRegistro(reg);
+    else if (location.pathname === '/registrarme') { const cl = new URLSearchParams(location.search).get('club'); if (cl) startRegistro(null, cl); else startElegir(); }
     else if (token) startInvite(token);
     else {
       show('login'); mountTurnstile('login');

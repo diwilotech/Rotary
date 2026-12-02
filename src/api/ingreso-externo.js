@@ -12,7 +12,7 @@
 import { json, readJson, HttpError } from '../lib/http.js';
 import { db } from '../lib/db.js';
 import { userByEmail, userBusinesses, createSession, sessionCookie, sha256Hex, randomHex } from '../lib/auth.js';
-import { clubDelToken, socioDelToken } from './registro.js';
+import { clubDelToken, socioDelToken, clubPorId } from './registro.js';
 
 const PROVEEDORES = { google: 'Google' };
 const PASE_MIN = 2;
@@ -51,10 +51,11 @@ export function routes(r) {
     const foto = /^https:\/\/[\w.-]+\.googleusercontent\.com\//.test(String(b.foto || '')) ? String(b.foto).slice(0, 500) : null;
     // Registro con Google: llena el formulario del enlace del club (o el personal) con lo que entregó Google
     if (b.registro) {
-      if (!(await clubDelToken(c.env, b.registro)) && !(await socioDelToken(c.env, b.registro))) throw new HttpError(404, 'Este enlace de registro ya no sirve. Pide uno nuevo a la junta de tu club.');
+      const porClub = !(await clubDelToken(c.env, b.registro)) && !(await socioDelToken(c.env, b.registro));
+      if (porClub && !(await clubPorId(c.env, b.registro))) throw new HttpError(404, 'Este enlace de registro ya no sirve. Pide uno nuevo a la junta de tu club.');
       if (!email || !b.email_verificado) throw new HttpError(400, 'Google no confirmó tu correo. Regístrate escribiendo tus datos.');
       const pase = await crearPase(c.env, '', 'google', 30, { proveedor: prov, sub, email, nombre: String(b.nombre || '').slice(0, 120), nombres: String(b.nombre_dado || '').slice(0, 80), apellidos: String(b.apellido || '').slice(0, 80), foto });
-      return json({ path: `/unirse/${b.registro}#google=${pase}` });
+      return json({ path: porClub ? `/registrarme?club=${b.registro}#google=${pase}` : `/unirse/${b.registro}#google=${pase}` });
     }
     let userId = null;
     if (b.asociar) {

@@ -22,6 +22,7 @@ import { programa, conSigla } from '../lib/rotaract.js';
 import { startSession, POLICY_VERSION } from './auth.js';
 import { enviar } from '../lib/correo.js';
 import { datosGoogle } from './ingreso-externo.js';
+import { notificarUsuarios, enSegundoPlano } from '../lib/push.js';
 
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const nuevoToken = () => [...crypto.getRandomValues(new Uint8Array(18))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -122,6 +123,14 @@ export function routes(r) {
     return json({ activo: false });
   });
 
+  // Lista de clubes para registrarse sin enlace (pantalla de ingreso → «¿Eres nuevo?»)
+  r.get('/api/registro/clubes', 'public', async (c) => {
+    const rows = await all(c.env, `SELECT b.id, b.name, COALESCE(k.programa, 'rotaract') programa FROM businesses b LEFT JOIN ro_club_config k ON k.business_id = b.id
+      WHERE b.status = 'active' AND b.archived_at IS NULL AND COALESCE(k.es_distrito, 0) = 0 ORDER BY b.name`);
+    return json({ rows: rows.map((x) => { const p = programa(x.programa); return { id: x.id, nombre: conSigla(x.name, p.id), programa: p.id, programa_nombre: p.nombre }; }) });
+  });
+  // (antes de /api/registro/:token: si no, «clubes» se tomaría como un token)
+
   // Registro con Google: lo que entregó Google para llenar el formulario (no gasta el pase)
   r.get('/api/registro/google/:pase', 'public', async (c) => {
     const g = await datosGoogle(c.env, c.params.pase);
@@ -142,6 +151,13 @@ export function routes(r) {
     return json({ club: conSigla(k.name, p.id), programa: p.id, programa_nombre: p.nombre, menores: p.id === 'interact' });
   });
 
+  r.get('/api/registro/club/:id', 'public', async (c) => {
+    const k = await clubPorId(c.env, c.params.id);
+    if (!k) throw new HttpError(404, 'Ese club no está disponible para registrarse.', 'BAD_LINK');
+    const p = programa(k.programa);
+    return json({ club: conSigla(k.name, p.id), programa: p.id, programa_nombre: p.nombre, menores: p.id === 'interact', aprobacion: true });
+  });
+
   r.post('/api/registro/:token', 'public', async (c) => {
     const b = await readJson(c.req);
     await verifyTurnstile(c, b.turnstile);
@@ -153,92 +169,203 @@ export function routes(r) {
       const doc = soloDigitos(b.documento);
       if (soloDigitos(personal.documento) && soloDigitos(personal.documento) !== doc) throw new HttpError(400, 'La cédula no coincide con la que tiene registrada el club. Revísala o pídele a la junta que la corrija.', 'DOC');
     }
-    // Con Google: el correo es el que confirmó Google y no hace falta contraseña
-    const g = b.google ? await datosGoogle(c.env, b.google) : null;
-    if (b.google && !g) throw new HttpError(400, 'Los datos de Google vencieron. Vuelve a tocar «Llenar con Google».');
-    const partes = nombrePartes(b), nombre = partes.nombre, mail = g ? g.email : cast('email', 'email', b.email);
-    if (!partes.primer_nombre || !partes.primer_apellido) throw new HttpError(400, 'Escribe al menos tu primer nombre y tu primer apellido');
-    if (!nombre || nombre.length < 3) throw new HttpError(400, 'Escribe tu nombre completo');
-    if (!mail) throw new HttpError(400, 'Escribe tu correo');
-    if (soloDigitos(b.documento).length < 5) throw new HttpError(400, 'Escribe tu número de documento de identidad');
-    const nac = b.fecha_nacimiento ? cast('fecha_nacimiento', 'date', b.fecha_nacimiento) : null;
-    if (!nac || nac > today() || nac < '1920-01-01') throw new HttpError(400, 'Escribe tu fecha de nacimiento');
-    if (b.consent !== true || b.adult !== true) throw new HttpError(400, 'Para continuar, autoriza el tratamiento de tus datos y confirma la mayoría de edad (o la autorización de tu acudiente)', 'CONSENT');
-    const datos = { telefono: cast('telefono', 'text', b.telefono), documento: cast('documento', 'text', b.documento), fecha_nacimiento: nac };
-    const d = db(c.env), cx = { ...c, businessId: k.id };
+    return registrar(c, k, personal, b);
+  });
+  r.post('/api/registro/club/:id', 'public', async (c) => {
+    const b = await readJson(c.req);
+    await verifyTurnstile(c, b.turnstile);
+    const k = await clubPorId(c.env, c.params.id);
+    if (!k) throw new HttpError(404, 'Ese club no está disponible para registrarse.', 'BAD_LINK');
+    return registrar(c, k, null, b);
+  });
 
-    // La cuenta: si ya existe con contraseña, debe probar que es suya; si no, se crea (o se completa una invitada sin contraseña)
-    let user = await userByEmail(c.env, mail);
-    // Enlace personal: el correo no puede ser de otra persona del club (se revisa antes de crear nada)
-    if (personal && user && await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND user_id = ? AND id <> ?', k.id, user.id, personal.id))
-      throw new HttpError(409, 'Ese correo ya está enlazado a otra persona del club. Usa tu propio correo o pide ayuda a la junta.');
-    if (user?.password_hash && !g) await checkPassword(c.env, user, mail, b.password, c.req);
-    else if (!user?.password_hash) {
-      if (!user) { user = { id: uuid() }; await d.run('INSERT INTO users (id, email, name) VALUES (?, ?, ?)', user.id, mail, nombre); }
-      if (!g || b.password) await setPassword(c.env, user.id, b.password);
-      await d.run(`UPDATE users SET name = COALESCE(name, ?), consent_at = COALESCE(consent_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')), consent_version = COALESCE(consent_version, ?),
-        adult_confirmed_at = COALESCE(adult_confirmed_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE id = ?`, nombre, POLICY_VERSION, user.id);
+  /* Solicitudes de ingreso (registro sin enlace personal): la junta las aprueba o las rechaza */
+  r.get('/api/socios/solicitudes', 'manager:socios', async (c) => json({ rows: (await all(c.env, `SELECT s.id, s.nombre, s.email, s.telefono, s.documento, s.fecha_nacimiento, s.foto_url, s.aprobacion_datos, s.created_at, s.updated_at
+    FROM ro_socios s WHERE s.business_id = ? AND s.aprobacion = 'pendiente' ORDER BY s.updated_at DESC`, c.businessId)).map(({ aprobacion_datos, ...x }) => {
+      let d = {}; try { d = JSON.parse(aprobacion_datos || '{}'); } catch { d = {}; }
+      return { ...x, foto: x.foto_url ? `/api/socios/foto/${x.id}` : null, foto_url: undefined, nuevo: !!d.nuevo, traslado: d.traslado || null, coincidio: d.coincidio || null };
+    }) }));
+  r.post('/api/socios/solicitudes/:id/aprobar', 'manager:socios', async (c) => {
+    const s = await one(c.env, "SELECT * FROM ro_socios WHERE id = ? AND business_id = ? AND aprobacion = 'pendiente'", Number(c.params.id) || 0, c.businessId);
+    if (!s || !s.user_id) throw new HttpError(404, 'Esa solicitud ya no está pendiente');
+    let d = {}; try { d = JSON.parse(s.aprobacion_datos || '{}'); } catch { d = {}; }
+    const club = await one(c.env, 'SELECT id, name FROM businesses WHERE id = ?', c.businessId);
+    if (d.traslado === 'si') {
+      const previa = await trasladar(c, s.user_id, club);
+      if (previa) await traerDatos(c.env, s.id, previa);
     }
-    // Traslado: ya es socio de otro club (no del distrito). Se pregunta primero; con «sí», su ficha allá queda inactiva y sale de ese club.
-    let previa = null;
-    if (!k.es_distrito) {
-      const otras = await all(c.env, `SELECT s.*, b.name club, m.role FROM ro_socios s JOIN businesses b ON b.id = s.business_id LEFT JOIN ro_club_config k ON k.business_id = s.business_id
-        LEFT JOIN memberships m ON m.business_id = s.business_id AND m.user_id = s.user_id
-        WHERE s.user_id = ? AND s.business_id <> ? AND s.estado IN ('activo', 'aspirante') AND COALESCE(k.es_distrito, 0) = 0 AND b.archived_at IS NULL`, user.id, k.id);
-      if (otras.length && !['si', 'no'].includes(b.traslado))
-        throw new HttpError(409, `Ya eres socio de ${otras.map((x) => x.club).join(', ')}. ¿Te pasas a ${k.name} o quedas en los dos clubes?`, 'TRASLADO');
-      if (otras.length && b.traslado === 'si') {
-        const dueno = otras.find((x) => x.role === 'owner');
-        if (dueno) throw new HttpError(409, `Tienes la presidencia de ${dueno.club}: primero pásasela a otro socio en Equipo y luego te trasladas.`, 'TRASLADO_OWNER');
-        const t = Date.now(), f = today();
-        for (const o of otras) {
-          await c.env.DB.prepare(`UPDATE ro_socios SET estado = 'inactivo', cargo = NULL, notas = TRIM(COALESCE(notas, '') || char(10) || ?), updated_at = ? WHERE id = ?`)
-            .bind(`Se trasladó a ${k.name} el ${f}.`, t, o.id).run();
-          await d.run('DELETE FROM memberships WHERE business_id = ? AND user_id = ?', o.business_id, user.id);
-          await audit({ ...c, businessId: o.business_id }, `${o.nombre} se trasladó a ${k.name}`, { modulo: 'socios', origen: 'registro' });
-        }
-        previa = otras[0];
-      }
+    const d1 = db(c.env);
+    if (!(await d1.first('SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ?', c.businessId, s.user_id))) await d1.run("INSERT INTO memberships (user_id, business_id, role) VALUES (?, ?, 'staff')", s.user_id, c.businessId);
+    await c.env.DB.prepare('UPDATE ro_socios SET aprobacion = NULL, aprobacion_datos = NULL, updated_at = ? WHERE id = ?').bind(Date.now(), s.id).run();
+    await audit(c, `Aprobó la solicitud de ingreso de ${s.nombre}`, { modulo: 'socios' });
+    enSegundoPlano(c, notificarUsuarios(c.env, c.businessId, [s.user_id], { tipo: 'registro', titulo: `¡Bienvenido a ${club.name}!`, cuerpo: 'La junta aprobó tu solicitud. Ya puedes entrar al club.', url: '/staff/' }));
+    return json({ ok: true });
+  });
+  r.post('/api/socios/solicitudes/:id/rechazar', 'manager:socios', async (c) => {
+    const s = await one(c.env, "SELECT * FROM ro_socios WHERE id = ? AND business_id = ? AND aprobacion = 'pendiente'", Number(c.params.id) || 0, c.businessId);
+    if (!s) throw new HttpError(404, 'Esa solicitud ya no está pendiente');
+    let d = {}; try { d = JSON.parse(s.aprobacion_datos || '{}'); } catch { d = {}; }
+    const motivo = String((await readJson(c.req).catch(() => ({}))).motivo || '').trim().slice(0, 300);
+    // Ficha creada por el registro: se borra. Ficha que ya existía: vuelve a quedar sin acceso, como estaba.
+    if (d.nuevo) await c.env.DB.prepare('DELETE FROM ro_socios WHERE id = ?').bind(s.id).run();
+    else await c.env.DB.prepare('UPDATE ro_socios SET user_id = NULL, aprobacion = NULL, aprobacion_datos = NULL, updated_at = ? WHERE id = ?').bind(Date.now(), s.id).run();
+    await audit(c, `Rechazó la solicitud de ingreso de ${s.nombre}${motivo ? `: ${motivo}` : ''}`, { modulo: 'socios' });
+    const club = await one(c.env, 'SELECT name FROM businesses WHERE id = ?', c.businessId);
+    if (s.user_id) enSegundoPlano(c, notificarUsuarios(c.env, c.businessId, [s.user_id], { tipo: 'registro', titulo: `${club?.name || 'El club'} no aprobó tu solicitud`, cuerpo: motivo || 'Habla con la junta del club si crees que es un error.', url: null }));
+    return json({ ok: true });
+  });
+}
+
+// Club elegido en la lista (sin enlace): activo, que no sea un distrito
+export async function clubPorId(env, id) {
+  if (!/^[0-9a-f-]{36}$/.test(String(id || ''))) return null;
+  return one(env, `SELECT b.id, b.name, k.programa, COALESCE(k.es_distrito, 0) es_distrito FROM businesses b LEFT JOIN ro_club_config k ON k.business_id = b.id
+    WHERE b.id = ? AND b.status = 'active' AND b.archived_at IS NULL AND COALESCE(k.es_distrito, 0) = 0`, id);
+}
+
+// ¿Quien se registra ya tiene ficha sin acceso en el club? Por cédula, ID de My Rotary o nombre parecido (si la ficha no tiene otra cédula)
+const sinTildes = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
+async function fichasParecidas(env, clubId, partes, b) {
+  const doc = soloDigitos(b.documento), mr = String(b.myrotary_id || '').replace(/\D/g, '');
+  const rows = await all(env, `SELECT id, nombre, documento, myrotary_id, email FROM ro_socios WHERE business_id = ? AND user_id IS NULL AND COALESCE(aprobacion, '') = ''
+    AND estado IN ('activo', 'aspirante', 'inactivo') AND COALESCE(tipo_membresia, 'socio') <> 'socio_externo'`, clubId);
+  const n1 = sinTildes(partes.primer_nombre)[0], a1 = sinTildes(partes.primer_apellido)[0];
+  const out = [];
+  for (const s of rows) {
+    const sd = soloDigitos(s.documento);
+    if (doc && sd && sd === doc) { out.push({ id: s.id, nombre: s.nombre, por: 'cédula' }); continue; }
+    if (mr && String(s.myrotary_id || '').replace(/\D/g, '') === mr) { out.push({ id: s.id, nombre: s.nombre, por: 'ID de My Rotary' }); continue; }
+    if (sd && doc && sd !== doc) continue;   // tiene otra cédula: no es esa persona
+    const w = sinTildes(s.nombre);
+    if (n1 && a1 && w.includes(n1) && w.includes(a1)) out.push({ id: s.id, nombre: s.nombre, por: 'nombre' });
+  }
+  return out.slice(0, 5);
+}
+
+// Traslado: sus fichas activas en otros clubes quedan inactivas con nota y sale de esos clubes. Devuelve la ficha anterior (para traer sus datos).
+async function trasladar(c, userId, k) {
+  const otras = await all(c.env, `SELECT s.*, b.name club, m.role FROM ro_socios s JOIN businesses b ON b.id = s.business_id LEFT JOIN ro_club_config kc ON kc.business_id = s.business_id
+    LEFT JOIN memberships m ON m.business_id = s.business_id AND m.user_id = s.user_id
+    WHERE s.user_id = ? AND s.business_id <> ? AND s.estado IN ('activo', 'aspirante') AND COALESCE(s.aprobacion, '') = '' AND COALESCE(kc.es_distrito, 0) = 0 AND b.archived_at IS NULL`, userId, k.id);
+  const dueno = otras.find((x) => x.role === 'owner');
+  if (dueno) throw new HttpError(409, `Tiene la presidencia de ${dueno.club}: primero debe pasársela a otro socio en Equipo y luego se traslada.`, 'TRASLADO_OWNER');
+  const t = Date.now(), f = today(), d = db(c.env);
+  for (const o of otras) {
+    await c.env.DB.prepare(`UPDATE ro_socios SET estado = 'inactivo', cargo = NULL, notas = TRIM(COALESCE(notas, '') || char(10) || ?), updated_at = ? WHERE id = ?`).bind(`Se trasladó a ${k.name} el ${f}.`, t, o.id).run();
+    await d.run('DELETE FROM memberships WHERE business_id = ? AND user_id = ?', o.business_id, userId);
+    await audit({ ...c, businessId: o.business_id }, `${o.nombre} se trasladó a ${k.name}`, { modulo: 'socios', origen: 'registro' });
+  }
+  return otras[0] || null;
+}
+
+// Crea (o completa) la cuenta y la ficha. Con enlace personal entra de una; sin él (enlace general o club elegido) queda pendiente de la junta.
+async function registrar(c, k, personal, b) {
+  // Con Google: el correo es el que confirmó Google y no hace falta contraseña
+  const g = b.google ? await datosGoogle(c.env, b.google) : null;
+  if (b.google && !g) throw new HttpError(400, 'Los datos de Google vencieron. Vuelve a tocar «Llenar con Google».');
+  const partes = nombrePartes(b), nombre = partes.nombre, mail = g ? g.email : cast('email', 'email', b.email);
+  if (!partes.primer_nombre || !partes.primer_apellido) throw new HttpError(400, 'Escribe al menos tu primer nombre y tu primer apellido');
+  if (!nombre || nombre.length < 3) throw new HttpError(400, 'Escribe tu nombre completo');
+  if (!mail) throw new HttpError(400, 'Escribe tu correo');
+  if (soloDigitos(b.documento).length < 5) throw new HttpError(400, 'Escribe tu número de documento de identidad');
+  const nac = b.fecha_nacimiento ? cast('fecha_nacimiento', 'date', b.fecha_nacimiento) : null;
+  if (!nac || nac > today() || nac < '1920-01-01') throw new HttpError(400, 'Escribe tu fecha de nacimiento');
+  if (b.consent !== true || b.adult !== true) throw new HttpError(400, 'Para continuar, autoriza el tratamiento de tus datos y confirma la mayoría de edad (o la autorización de tu acudiente)', 'CONSENT');
+  const datos = { telefono: cast('telefono', 'text', b.telefono), documento: cast('documento', 'text', b.documento), fecha_nacimiento: nac };
+  const d = db(c.env), cx = { ...c, businessId: k.id };
+  const pide = !personal && !k.es_distrito;   // sin enlace personal: la junta aprueba
+
+  // ¿Ya tiene ficha en el club? Por correo se enlaza solo; por cédula, My Rotary o nombre se le pregunta «¿Eres…?» (antes de crear nada)
+  let ficha = null;
+  if (pide) {
+    const porCorreo = await one(c.env, "SELECT id FROM ro_socios WHERE business_id = ? AND lower(email) = ? AND user_id IS NULL AND COALESCE(aprobacion, '') = '' ORDER BY id LIMIT 1", k.id, mail);
+    if (porCorreo) ficha = { id: porCorreo.id, por: 'correo' };
+    else {
+      const cand = await fichasParecidas(c.env, k.id, partes, b);
+      if (b.ficha != null && Number(b.ficha) !== 0) {
+        const elegida = cand.find((x) => x.id === Number(b.ficha));
+        if (!elegida) throw new HttpError(400, 'Esa ficha no coincide con tus datos. Revisa tu cédula o di que no eres ninguna de esas personas.');
+        ficha = elegida;
+      } else if (cand.length && b.ficha == null)
+        throw new HttpError(409, `En ${k.name} ya hay una ficha que se parece a ti. ¿Eres alguna de estas personas?`, 'COINCIDE', { fichas: cand.map(({ id, nombre: n, por }) => ({ id, nombre: n, por })) });
     }
+  }
+
+  // La cuenta: si ya existe con contraseña, debe probar que es suya (o venir de Google); si no, se crea (o se completa una invitada sin contraseña)
+  let user = await userByEmail(c.env, mail);
+  if (personal && user && await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND user_id = ? AND id <> ?', k.id, user.id, personal.id))
+    throw new HttpError(409, 'Ese correo ya está enlazado a otra persona del club. Usa tu propio correo o pide ayuda a la junta.');
+  if (user && await one(c.env, "SELECT 1 FROM ro_socios WHERE business_id = ? AND user_id = ? AND aprobacion = 'pendiente'", k.id, user.id))
+    throw new HttpError(409, `Ya enviaste tu solicitud a ${k.name}. La junta la está revisando: te llegará un aviso cuando la apruebe.`, 'PENDIENTE');
+  if (pide && user && await one(c.env, 'SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ?', k.id, user.id))
+    throw new HttpError(409, `Ya eres parte de ${k.name}: entra con tu correo y tu contraseña (o con Google).`, 'YA_SOCIO');
+  if (user?.password_hash && !g) await checkPassword(c.env, user, mail, b.password, c.req);
+  else if (!user?.password_hash) {
+    if (!user) { user = { id: uuid() }; await d.run('INSERT INTO users (id, email, name) VALUES (?, ?, ?)', user.id, mail, nombre); }
+    if (!g || b.password) await setPassword(c.env, user.id, b.password);
+    await d.run(`UPDATE users SET name = COALESCE(name, ?), consent_at = COALESCE(consent_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')), consent_version = COALESCE(consent_version, ?),
+      adult_confirmed_at = COALESCE(adult_confirmed_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE id = ?`, nombre, POLICY_VERSION, user.id);
+  }
+
+  // Traslado: ya es socio de otro club. Se pregunta primero; con «sí» se traslada (si pide aprobación, al aprobarla la junta).
+  if (!k.es_distrito) {
+    const otras = await all(c.env, `SELECT b.name club FROM ro_socios s JOIN businesses b ON b.id = s.business_id LEFT JOIN ro_club_config kc ON kc.business_id = s.business_id
+      WHERE s.user_id = ? AND s.business_id <> ? AND s.estado IN ('activo', 'aspirante') AND COALESCE(s.aprobacion, '') = '' AND COALESCE(kc.es_distrito, 0) = 0 AND b.archived_at IS NULL`, user.id, k.id);
+    if (otras.length && !['si', 'no'].includes(b.traslado))
+      throw new HttpError(409, `Ya eres socio de ${otras.map((x) => x.club).join(', ')}. ¿Te pasas a ${k.name} o quedas en los dos clubes?`, 'TRASLADO');
+  }
+  // La presidencia de otro club no se traslada sola (se avisa desde ya, aunque el traslado lo haga la junta al aprobar)
+  if (b.traslado === 'si' && !k.es_distrito) {
+    const dueno = await one(c.env, `SELECT b.name FROM memberships m JOIN businesses b ON b.id = m.business_id LEFT JOIN ro_club_config kc ON kc.business_id = m.business_id
+      WHERE m.user_id = ? AND m.role = 'owner' AND m.business_id <> ? AND COALESCE(kc.es_distrito, 0) = 0 AND b.archived_at IS NULL LIMIT 1`, user.id, k.id);
+    if (dueno) throw new HttpError(409, `Tienes la presidencia de ${dueno.name}: primero pásasela a otro socio en Equipo y luego te trasladas.`, 'TRASLADO_OWNER');
+  }
+  let previa = null;
+  if (!pide && !k.es_distrito && b.traslado === 'si') previa = await trasladar(c, user.id, k);
+
+  const t = Date.now();
+  let socioId = null;
+  if (pide) {
+    // Solicitud: la ficha queda con la persona pero sin acceso al club hasta que la junta apruebe
+    const ap = (nuevo) => JSON.stringify({ nuevo, traslado: b.traslado === 'si' ? 'si' : b.traslado === 'no' ? 'no' : null, coincidio: ficha?.por || null });
+    const ya = ficha || await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND user_id = ?', k.id, user.id);
+    if (ya) {
+      await c.env.DB.prepare(`UPDATE ro_socios SET user_id = ?, email = COALESCE(email, ?), telefono = COALESCE(telefono, ?), documento = COALESCE(NULLIF(documento, ''), ?), fecha_nacimiento = COALESCE(fecha_nacimiento, ?),
+        perfil_pendiente = 1, aprobacion = 'pendiente', aprobacion_datos = ?, updated_at = ? WHERE id = ?`).bind(user.id, mail, datos.telefono, datos.documento, datos.fecha_nacimiento, ap(false), t, ya.id).run();
+      socioId = ya.id;
+      await guardarNombre(c.env, ya.id, partes);
+    } else {
+      const nuevo = await c.env.DB.prepare(`INSERT INTO ro_socios (business_id, user_id, nombre, email, telefono, documento, fecha_nacimiento, fecha_ingreso, tipo_membresia, estado, notas, perfil_pendiente, aprobacion, aprobacion_datos, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'aspirante', 'aspirante', ?, 1, 'pendiente', ?, ?, ?)`).bind(k.id, user.id, nombre, mail, datos.telefono, datos.documento, datos.fecha_nacimiento, today(),
+        b.traslado === 'si' ? 'Se registró solo. Pidió trasladarse de su club actual.' : 'Se registró solo.', ap(true), t, t).run();
+      socioId = nuevo.meta?.last_row_id;
+      if (socioId) await guardarNombre(c.env, socioId, partes);
+    }
+    await audit(cx, `${nombre} pidió entrar al club${ficha ? ` (coincide con una ficha por ${ficha.por})` : ''}`, { modulo: 'socios', origen: 'registro' });
+    const junta = (await all(c.env, "SELECT user_id FROM memberships WHERE business_id = ? AND role IN ('owner', 'admin')", k.id)).map((x) => x.user_id);
+    enSegundoPlano(c, notificarUsuarios(c.env, k.id, junta, { tipo: 'registro', titulo: `${nombre} pidió entrar al club`, cuerpo: ficha ? `Coincide con una ficha por ${ficha.por}. Revísalo en Socios.` : 'Revisa la solicitud en Socios.', url: '/staff/socios.html#solicitudes' }));
+  } else {
     if (!(await d.first('SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ?', k.id, user.id))) await d.run("INSERT INTO memberships (user_id, business_id, role) VALUES (?, ?, 'staff')", user.id, k.id);
-
-    // La ficha de socio: la suya si ya estaba (por usuario o por correo); si no, una nueva como aspirante
     if (personal) {
       // Enlace personal: siempre SU ficha (la que se le mandó), aunque el correo no estuviera
       await c.env.DB.prepare(`UPDATE ro_socios SET user_id = ?, email = COALESCE(email, ?), documento = COALESCE(NULLIF(documento, ''), ?), fecha_nacimiento = COALESCE(fecha_nacimiento, ?),
-        invita_hash = NULL, perfil_pendiente = 1, updated_at = ? WHERE id = ?`).bind(user.id, mail, datos.documento, datos.fecha_nacimiento, Date.now(), personal.id).run();
+        invita_hash = NULL, perfil_pendiente = 1, updated_at = ? WHERE id = ?`).bind(user.id, mail, datos.documento, datos.fecha_nacimiento, t, personal.id).run();
+      socioId = personal.id;
       await guardarNombre(c.env, personal.id, partes);
       await traerDatos(c.env, personal.id, previa);
       await audit(cx, `${personal.nombre} entró a la app con su enlace personal`, { modulo: 'socios', origen: 'registro' });
-    } else if (!k.es_distrito) {
-      const t = Date.now();
-      const ya = await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND user_id = ?', k.id, user.id)
-        || await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND lower(email) = ? AND user_id IS NULL ORDER BY id LIMIT 1', k.id, mail);
-      if (ya) {
-        await c.env.DB.prepare(`UPDATE ro_socios SET user_id = ?, telefono = COALESCE(telefono, ?), documento = COALESCE(documento, ?), fecha_nacimiento = COALESCE(fecha_nacimiento, ?), perfil_pendiente = 1, updated_at = ? WHERE id = ?`)
-          .bind(user.id, datos.telefono, datos.documento, datos.fecha_nacimiento, t, ya.id).run();
-        await guardarNombre(c.env, ya.id, partes);
-        await traerDatos(c.env, ya.id, previa);
-        await audit(cx, `${nombre} se registró con el enlace del club (ficha existente)`, { modulo: 'socios', origen: 'registro' });
-      } else {
-        const nuevo = await c.env.DB.prepare(`INSERT INTO ro_socios (business_id, user_id, nombre, email, telefono, documento, fecha_nacimiento, fecha_ingreso, tipo_membresia, estado, notas, perfil_pendiente, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'aspirante', 'aspirante', ?, 1, ?, ?)`).bind(k.id, user.id, nombre, mail, datos.telefono, datos.documento, datos.fecha_nacimiento, today(),
-          previa ? `Se registró con el enlace del club. Viene trasladado de ${previa.club}.` : 'Se registró con el enlace del club', t, t).run();
-        const id = nuevo.meta?.last_row_id;
-        if (id) { await guardarNombre(c.env, id, partes); await traerDatos(c.env, id, previa); }
-        await audit(cx, `${nombre} se registró con el enlace del club (nuevo aspirante)`, { modulo: 'socios', origen: 'registro' });
-      }
     }
-    if (g) {   // asocia la cuenta de Google y, si la ficha no tiene foto, pone la de Google
-      await datosGoogle(c.env, b.google, true);
-      await d.run(`INSERT INTO usuarios_proveedores (proveedor, sub, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(proveedor, sub) DO UPDATE SET user_id = excluded.user_id, email = excluded.email`, g.proveedor || 'google', g.sub, user.id, g.email, Date.now());
-      if (g.foto) await c.env.DB.prepare("UPDATE ro_socios SET foto_url = ? WHERE business_id = ? AND user_id = ? AND foto_key IS NULL AND (foto_url IS NULL OR foto_url = '')").bind(g.foto, k.id, user.id).run();
-    }
-    const res = await startSession(c, user.id);
-    // Lo deja dentro de este club aunque tenga otros (el club o el distrito se cambian luego en «Entrar a»)
-    const cookie = res.headers.get('set-cookie'), tok = /=([^;]+)/.exec(cookie || '')?.[1];
-    if (tok) await d.run('UPDATE sessions SET business_id = ? WHERE id = ?', k.id, await sha(tok));
-    return json({ ok: true, club: k.id }, 200, { 'set-cookie': cookie });
-  });
+  }
+  if (g) {   // asocia la cuenta de Google y, si la ficha no tiene foto, pone la de Google
+    await datosGoogle(c.env, b.google, true);
+    await d.run(`INSERT INTO usuarios_proveedores (proveedor, sub, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(proveedor, sub) DO UPDATE SET user_id = excluded.user_id, email = excluded.email`, g.proveedor || 'google', g.sub, user.id, g.email, t);
+    if (g.foto && socioId) await c.env.DB.prepare("UPDATE ro_socios SET foto_url = ? WHERE id = ? AND foto_key IS NULL AND (foto_url IS NULL OR foto_url = '')").bind(g.foto, socioId).run();
+  }
+  if (pide) return json({ ok: true, pendiente: true, club: k.name });
+  const res = await startSession(c, user.id);
+  // Lo deja dentro de este club aunque tenga otros (el club o el distrito se cambian luego en «Entrar a»)
+  const cookie = res.headers.get('set-cookie'), tok = /=([^;]+)/.exec(cookie || '')?.[1];
+  if (tok) await d.run('UPDATE sessions SET business_id = ? WHERE id = ?', k.id, await sha(tok));
+  return json({ ok: true, club: k.id }, 200, { 'set-cookie': cookie });
 }

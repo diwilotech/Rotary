@@ -50,8 +50,10 @@ export default async function ({ check, diwilo, client, newBusiness, TS_TOKEN })
   const L = client();
   const rr = await L(`/api/registro/${rtok}`, { method: 'POST', body: { primer_nombre: 'Lucía', segundo_nombre: 'María', primer_apellido: 'Gómez', segundo_apellido: 'Ruiz', nombre_usual: 1, apellido_usual: 1,
     email: 'otro@ejemplo.com', documento: '99887766', fecha_nacimiento: '1999-05-05', password: '', google: gpase, consent: true, adult: true, turnstile: TS_TOKEN } });
-  const lucia = (await K.app('/api/socios/socios')).data.rows.find((x) => x.email === gmail);
+  const lucia = (await K.app('/api/socios/solicitudes')).data.rows.find((x) => x.email === gmail);
+  await K.app(`/api/socios/solicitudes/${lucia?.id}/aprobar`, { method: 'POST', body: {} });
   const pL = await diwilo('POST', '/ingreso-externo', { proveedor: 'google', sub: gsub, email: gmail, email_verificado: true });
-  check('Registro con Google: crea la cuenta sin contraseña con el correo de Google, foto de Google, y luego entra con Google', rr.status === 200 && (await L('/api/auth/me')).data.user?.email === gmail
+  await L(`/api/auth/externo?t=${pL.data?.token}`);
+  check('Registro con Google: crea la cuenta sin contraseña con el correo de Google, foto de Google, y luego entra con Google', rr.status === 200 && rr.data.pendiente && (await L('/api/auth/me')).data.user?.email === gmail
     && lucia?.foto && pL.status === 200 && (await L(`/api/registro/google/${gpase}`)).status === 404, JSON.stringify([rr.status, rr.data, lucia, pL.status]));
 }
