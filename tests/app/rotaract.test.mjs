@@ -713,4 +713,44 @@ export default async function ({ check, newBusiness, newMember }) {
   check('Juegos entre clubes: B no ve la sala de A (404) y C no la cierra (403)', (await B.app(`/api/juegos/salas/${si.sala.id}`)).status === 404 && (await C.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} })).status === 403);
   await A.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} });
 
+  { const socioA = await newMember(A.id, 'staff');   // un socio sin cargo (el `staff` de arriba ya pasó a la junta)
+  // Red de clubes: los clubes del distrito (de cualquier programa) se ven y se escriben; otro distrito no
+  sql(`UPDATE ro_club_config SET programa = 'rotary' WHERE business_id = '${C.id}'`);
+  sql(`INSERT OR IGNORE INTO ro_club_config (business_id, programa) VALUES ('${C.id}', 'rotary')`);
+  const enTres = new Date(Date.parse(hoy) + 3 * 864e5).toISOString().slice(0, 10);
+  const pv = (await A.app('/api/impacto/proyectos', { method: 'POST', body: { nombre: 'Huerta visible', estado: 'en_curso', beneficiados: 40 } })).data;
+  const po = (await A.app('/api/impacto/proyectos', { method: 'POST', body: { nombre: 'Proyecto secreto', estado: 'en_curso' } })).data;
+  const ob = (await A.app('/api/reuniones/reuniones', { method: 'POST', body: { tipo: 'obra', titulo: 'Jornada en la huerta', fecha: enTres, hora_ini: '08:00', proyecto_id: pv.id } })).data;
+  const perf = await A.app('/api/red/perfil', { method: 'PUT', body: { descripcion: 'Club de jóvenes líderes', reunion: 'Sábados 3 p.m.', instagram: '@clubA' } });
+  const ocu = await A.app('/api/red/ocultar', { method: 'POST', body: { tipo: 'proyecto', id: po.id, oculto: true } });
+  const dirC = (await C.app('/api/red/clubes')).data, perfA = (await C.app(`/api/red/clubes/${A.id}`)).data, mioA = (await A.app(`/api/red/clubes/${A.id}`)).data;
+  check('Red: el directorio trae los clubes del distrito de todos los programas, nunca los de otro distrito ni el distrito',
+    dirC.rows.some((x) => x.id === A.id) && dirC.rows.some((x) => x.id === C.id && x.sigla === 'RY') && !dirC.rows.some((x) => x.id === B.id || x.id === D.id) && perf.status === 200, JSON.stringify(dirC.rows?.map((x) => x.nombre)));
+  check('Red: el perfil muestra lo del club menos lo oculto; el club propio lo ve todo con su interruptor',
+    perfA.club.perfil.instagram === 'clubA' && perfA.proyectos.some((x) => x.id === pv.id) && !perfA.proyectos.some((x) => x.id === po.id) && perfA.agenda.some((x) => x.id === ob.id)
+    && perfA.puede_escribir && ocu.status === 200 && mioA.proyectos.find((x) => x.id === po.id)?.oculto === true && !mioA.puede_escribir, JSON.stringify(perfA.proyectos?.map((x) => x.nombre)));
+  const rB = await B.app(`/api/red/clubes/${A.id}`), rS = await socioA.app('/api/red/perfil', { method: 'PUT', body: { descripcion: 'x' } });
+  check('Red: otro distrito no ve el perfil (404) y un socio no edita el perfil (403)', rB.status === 404 && rS.status === 403, JSON.stringify([rB.status, rS.status, rS.data]));
+  const actC = (await C.app('/api/red/actividad')).data;
+  // (la base local de pruebas acumula clubes de otras corridas: se revisa que no salga lo oculto y que todo sea de la red)
+  check('Red: actividad del distrito sin lo oculto y con el club de cada cosa', actC.proximas.length > 0 && actC.proximas.every((x) => x.club?.id) && !actC.hechos.some((x) => x.id === po.id) && !actC.proximas.some((x) => x.business_id === B.id), JSON.stringify(actC.proximas?.slice(0, 3)));
+  // Unirse a la obra = mensaje en la conversación club a club; A lo lee y le llega el aviso
+  const un = await C.app(`/api/red/unirme/${ob.id}`, { method: 'POST', body: { socios: 5, nota: 'Llevamos palas' } });
+  const canal = un.data.canal, chA = (await A.app('/api/red/chats')).data, msA = (await A.app(`/api/red/chats/${encodeURIComponent(canal)}`)).data;
+  await new Promise((r) => setTimeout(r, 300));
+  const notA = (await A.app('/api/notificaciones')).data.rows.find((n) => n.tipo === 'red');
+  check('Red: «Unirnos» escribe en el chat club a club; A lo ve sin leer, lo lee y le llega el aviso',
+    un.status === 200 && chA.rows.find((x) => x.canal === canal)?.no_leidos === 1 && msA.rows.at(-1)?.texto.includes('con 5 socios') && !msA.rows.at(-1).mio && notA?.titulo?.includes('les escribió'), JSON.stringify([un.status, chA.rows.find((x) => x.canal === canal), msA.rows.at(-1), notA]));
+  const resp = await A.app(`/api/red/chats/${encodeURIComponent(canal)}`, { method: 'POST', body: { texto: '¡Bienvenidos!' } });
+  const nuevos = (await C.app(`/api/red/chats/${encodeURIComponent(canal)}?desde=${msA.rows.at(-1).id}`)).data.rows;
+  check('Red: la respuesta llega a C; B (fuera de la conversación) no la ve (404); un socio sin junta no entra (403)',
+    resp.status === 200 && nuevos.length === 1 && nuevos[0].texto === '¡Bienvenidos!' && (await B.app(`/api/red/chats/${encodeURIComponent(canal)}`)).status === 404
+    && (await socioA.app(`/api/red/chats/${encodeURIComponent(canal)}`)).status === 403 && (await A.app(`/api/red/chats/${encodeURIComponent(`cc:${B.id}:${D.id}`)}`)).status === 404,
+    JSON.stringify([resp.status, nuevos.length, (await B.app(`/api/red/chats/${encodeURIComponent(canal)}`)).status, (await socioA.app(`/api/red/chats/${encodeURIComponent(canal)}`)).status, (await A.app(`/api/red/chats/${encodeURIComponent(`cc:${B.id}:${D.id}`)}`)).status]));
+  // Canal de presidentes: A escribe, C y el distrito leen; B (otro distrito) no ve el mensaje
+  await A.app('/api/red/chats/pres', { method: 'POST', body: { texto: 'Hola presidentes 👋' } });
+  const prC = (await C.app('/api/red/chats/pres')).data, prD = (await D.app('/api/red/chats/pres')).data, prB = (await B.app('/api/red/chats/pres')).data;
+  check('Red: canal de presidentes del distrito (lo leen los clubes y el distrito; otro distrito no)',
+    prC.rows.some((m) => m.texto === 'Hola presidentes 👋') && prD.rows.some((m) => m.texto === 'Hola presidentes 👋') && !prB.rows?.some((m) => m.texto === 'Hola presidentes 👋'), JSON.stringify([prC.rows?.length, prD.rows?.length, prB]));
+  }
 }

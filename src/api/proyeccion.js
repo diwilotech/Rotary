@@ -12,6 +12,8 @@ import { guardarArchivo, servirArchivo } from '../lib/archivos.js';
 import { distritoDe, clubesDelDistrito, anioRotarioDe, mesesDelAnio, EN_DISTRITO, enDistrito, PAGA_CUOTA } from '../lib/rotaract.js';
 import { distritoOError } from './distrito.js';
 
+// D1 acepta máx. 100 parámetros por consulta: listas de ids de a 90
+const porGrupos = async (ids, fn) => { const out = []; for (let i = 0; i < ids.length; i += 90) out.push(...await fn(ids.slice(i, i + 90))); return out; };
 const TIPOS = ['ingreso', 'egreso', 'proyecto'];   // proyecto = proyecto o evento del distrito (cuenta como gasto)
 const ESTADOS_COMP = ['enviado', 'aprobado', 'rechazado'];
 
@@ -92,7 +94,7 @@ export function routes(r) {
       clubesDelDistrito(c.env, d.codigo, d.programa),
       all(c.env, `SELECT business_id, COUNT(*) n FROM ro_socios WHERE ${EN_DISTRITO} AND ${PAGA_CUOTA} GROUP BY business_id`, ...P),
     ]);
-    const comps = cobros.length ? await all(c.env, `SELECT * FROM ro_myrotary_comprobantes WHERE cobro_id IN (${cobros.map(() => '?').join(',')}) ORDER BY created_at DESC`, ...cobros.map((x) => x.id)) : [];
+    const comps = await porGrupos(cobros.map((x) => x.id), (g) => all(c.env, `SELECT * FROM ro_myrotary_comprobantes WHERE cobro_id IN (${g.map(() => '?').join(',')}) ORDER BY created_at DESC`, ...g));
     return json({ rows: cobros.map((q) => {
       const por = clubes.map((k) => { const cs = comps.filter((x) => x.cobro_id === q.id && x.club_id === k.id).map(compPublico), socios = soc.find((x) => x.business_id === k.id)?.n || 0;
         return { club_id: k.id, club: k.name, socios, esperado: esperadoDe(q, socios), comprobantes: cs, estado: estadoClub(cs) }; });
@@ -138,7 +140,7 @@ export function routes(r) {
       all(c.env, 'SELECT id, nombre, periodo, modo, valor_socio, moneda, vence, instrucciones FROM ro_myrotary_cobros WHERE distrito = ? ORDER BY COALESCE(vence, \'9999\'), created_at DESC', d.clave),
       one(c.env, `SELECT COUNT(*) n FROM ro_socios WHERE business_id = ? AND ${PAGA_CUOTA}`, c.businessId),
     ]);
-    const comps = cobros.length ? await all(c.env, `SELECT * FROM ro_myrotary_comprobantes WHERE club_id = ? AND cobro_id IN (${cobros.map(() => '?').join(',')}) ORDER BY created_at DESC`, c.businessId, ...cobros.map((x) => x.id)) : [];
+    const comps = await porGrupos(cobros.map((x) => x.id), (g) => all(c.env, `SELECT * FROM ro_myrotary_comprobantes WHERE club_id = ? AND cobro_id IN (${g.map(() => '?').join(',')}) ORDER BY created_at DESC`, c.businessId, ...g));
     const socios = soc?.n || 0;
     return json({ socios, rows: cobros.map((q) => { const cs = comps.filter((x) => x.cobro_id === q.id).map(compPublico);
       return { ...q, socios, esperado: esperadoDe(q, socios), comprobantes: cs, estado: estadoClub(cs) }; }) });
