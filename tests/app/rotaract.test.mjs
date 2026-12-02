@@ -682,4 +682,27 @@ export default async function ({ check, newBusiness, newMember }) {
   const miaA = (await A.app('/api/juegos/salas')).data.mia;
   check('Conexión: relevo del anfitrión desconectado y «volver a la partida»', vx.sala.anfitrion_id === vx.yo && vx.jugadores.find((p) => p.id === sx.yo)?.conectado === false && miaA?.id === sx.sala.id, JSON.stringify(vx.sala));
   await staff.app(`/api/juegos/salas/${sx.sala.id}/cerrar`, { method: 'POST', body: {} });
+
+  // Juegos entre clubes: A invita a un socio de C (mismo distrito); le llega la notificación y entra desde SU club. B (otro distrito) no se puede invitar.
+  const C = await newBusiness('Club C', { login: true });
+  await C.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Carlos Invitado', email: C.mail } });
+  await C.app('/api/juegos/salas');   // enlaza su ficha de socio
+  await B.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Berta Lejana', email: B.mail } });
+  await B.app('/api/juegos/salas');
+  const si = (await A.app('/api/juegos/salas', { method: 'POST', body: { juego: 'probable' } })).data;
+  const inv = (await A.app(`/api/juegos/salas/${si.sala.id}/invitables?q=${encodeURIComponent('Invitado')}`)).data.rows.concat((await A.app(`/api/juegos/salas/${si.sala.id}/invitables?q=Berta`)).data.rows);
+  const carlos = inv.find((p) => p.nombre === 'Carlos Invitado' && p.business_id === C.id), berta = (await B.app('/api/socios/socios')).data.rows.find((p) => p.nombre === 'Berta Lejana');
+  const invB = await A.app(`/api/juegos/salas/${si.sala.id}/invitar`, { method: 'POST', body: { socios: [berta.id] } });
+  const invC = await A.app(`/api/juegos/salas/${si.sala.id}/invitar`, { method: 'POST', body: { socios: [carlos?.id] } });
+  check('Juegos entre clubes: invitables del distrito (con su club), nunca de otro distrito', carlos && carlos.club.startsWith('RTC ') && !carlos.mio && !inv.some((p) => p.nombre === 'Berta Lejana') && invB.status === 400 && invC.data.invitados === 1, JSON.stringify([invB.status, invC.data]));
+  const notC = (await C.app('/api/notificaciones')).data, listaC = (await C.app('/api/juegos/salas')).data;
+  const nJ = notC.rows.find((n) => n.tipo === 'juego');
+  check('Juegos entre clubes: al invitado le llega la notificación y ve la invitación en Juegos', nJ && nJ.titulo.includes('te invitó a jugar') && notC.sin_leer >= 1 && listaC.invitaciones.some((i) => i.id === si.sala.id && i.club.startsWith('RTC ')), JSON.stringify(notC));
+  const ab = await C.app(`/api/notificaciones/${nJ?.id}/abrir`, { redirect: 'manual' });
+  const entraC = await C.app('/api/juegos/unirse', { method: 'POST', body: { codigo: si.sala.codigo } });
+  const vA = (await A.app(`/api/juegos/salas/${si.sala.id}`)).data, vC = (await C.app(`/api/juegos/salas/${si.sala.id}`)).data;
+  check('Juegos entre clubes: entra con el código desde su club, todos lo ven con su club y la sala dice de qué club es', entraC.status === 200 && vA.jugadores.some((p) => p.id === carlos.id && p.club?.startsWith('RTC ')) && vC.sala.club?.startsWith('RTC ') && vC.yo === carlos.id
+    && (await C.app('/api/notificaciones')).data.rows.find((n) => n.id === nJ.id)?.leida, JSON.stringify([entraC.status, ab.status, vC.sala]));
+  check('Juegos entre clubes: B no ve la sala de A (404) y C no la cierra (403)', (await B.app(`/api/juegos/salas/${si.sala.id}`)).status === 404 && (await C.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} })).status === 403);
+  await A.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} });
 }

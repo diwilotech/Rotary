@@ -10,6 +10,7 @@
 // pasa al primer jugador conectado; al empezar solo cuentan los que están conectados. El celular guarda su sala y vuelve solo.
 import { json, readJson, HttpError } from '../lib/http.js';
 import { all, one, today } from '../lib/crud.js';
+import { notificarUsuarios, enSegundoPlano } from '../lib/push.js';
 import { socioDeSesion, socioDeSesionOError, anioRotarioDe, distritoDe, EN_DISTRITO, enDistrito, conSigla } from '../lib/rotaract.js';
 import { JUEGOS } from '../lib/juegos/index.js';
 import { TIPOS, tipoDe, listar, bancoActivo, opcionesDesde } from '../lib/juegos/banco.js';
@@ -20,15 +21,22 @@ const LETRAS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const codigo = () => Array.from({ length: 4 }, () => LETRAS[crypto.getRandomValues(new Uint32Array(1))[0] % LETRAS.length]).join('');
 const motor = (id) => { const m = JUEGOS[id]; if (!m) throw new HttpError(400, 'Juego no válido'); return m; };
 
-async function salaOr404(c, id) {
-  const s = await one(c.env, 'SELECT * FROM ro_juego_salas WHERE id = ? AND business_id = ?', Number(id) || 0, c.businessId);
+// La sala es del club de la sesión o de otro club donde el socio juega o fue invitado (juegos entre clubes del distrito)
+async function salaOr404(c, id, yo = null) {
+  const s = await one(c.env, `SELECT * FROM ro_juego_salas WHERE id = ? AND (business_id = ? OR (? IS NOT NULL AND (
+    EXISTS (SELECT 1 FROM ro_juego_jugadores j WHERE j.sala_id = ro_juego_salas.id AND j.socio_id = ?)
+    OR EXISTS (SELECT 1 FROM ro_juego_invitaciones i WHERE i.sala_id = ro_juego_salas.id AND i.socio_id = ?))))`, Number(id) || 0, c.businessId, yo?.id ?? null, yo?.id ?? 0, yo?.id ?? 0);
   if (!s) throw new HttpError(404, 'Sala no encontrada');
   return s;
 }
 const VIVO = 20000, RELEVO = 45000;   // conectado si consultó hace menos de 20 s; relevo del anfitrión a los 45 s
 const conectado = (x, t = ahora()) => (x.visto_at || x.entro_at || 0) > t - VIVO;
-const jugadoresDe = (c, salaId) => all(c.env, `SELECT j.socio_id id, j.orden, j.rol, j.puntos, j.activo, j.visto_at, j.entro_at, s.nombre, CASE WHEN s.foto_key IS NOT NULL OR s.foto_url IS NOT NULL THEN '/api/socios/foto/' || s.id END foto
-  FROM ro_juego_jugadores j JOIN ro_socios s ON s.id = j.socio_id AND s.business_id = j.business_id WHERE j.sala_id = ? AND j.business_id = ? ORDER BY j.orden`, salaId, c.businessId);
+// Jugadores de la sala, también los invitados de otros clubes (con su club; su foto solo se ve desde su propio club)
+const jugadoresDe = (c, salaId) => all(c.env, `SELECT j.socio_id id, j.orden, j.rol, j.puntos, j.activo, j.visto_at, j.entro_at, s.nombre,
+    CASE WHEN s.business_id = ? AND (s.foto_key IS NOT NULL OR s.foto_url IS NOT NULL) THEN '/api/socios/foto/' || s.id END foto,
+    CASE WHEN s.business_id <> j.business_id THEN b.name END club, COALESCE(k.programa, 'rotaract') programa
+  FROM ro_juego_jugadores j JOIN ro_socios s ON s.id = j.socio_id LEFT JOIN businesses b ON b.id = s.business_id LEFT JOIN ro_club_config k ON k.business_id = s.business_id
+  WHERE j.sala_id = ? ORDER BY j.orden`, c.businessId, salaId).then((r) => r.map(({ programa, ...x }) => ({ ...x, club: x.club ? conSigla(x.club, programa) : null })));
 
 // Guarda el estado con control de versión (dos jugadas al tiempo no se pisan: la segunda se reintenta)
 async function guardar(c, s, st) {
@@ -43,7 +51,8 @@ async function vistaSala(c, s, yo) {
   const jug = await jugadoresDe(c, s.id), m = JUEGOS[s.juego], st = s.datos ? JSON.parse(s.datos) : null;
   const mio = jug.find((x) => x.id === yo.id), t = ahora();
   const reto = s.reto_id ? await one(c.env, 'SELECT id, nombre FROM ro_juego_retos WHERE id = ?', s.reto_id) : null;
-  return { v: s.version, sala: { id: s.id, codigo: s.codigo, juego: s.juego, estado: s.estado, anfitrion_id: s.anfitrion_id, reto, opciones: s.opciones ? JSON.parse(s.opciones) : {} }, yo: yo.id, rol: mio?.rol || null,
+  const anfitriona = s.business_id !== c.businessId ? conSigla((await one(c.env, 'SELECT name FROM businesses WHERE id = ?', s.business_id))?.name || '', (await distritoDe(c.env, s.business_id)).programa) : null;
+  return { v: s.version, sala: { id: s.id, codigo: s.codigo, juego: s.juego, estado: s.estado, anfitrion_id: s.anfitrion_id, reto, club: anfitriona, opciones: s.opciones ? JSON.parse(s.opciones) : {} }, yo: yo.id, rol: mio?.rol || null,
     jugadores: jug.map(({ visto_at, entro_at, ...x }) => ({ ...x, conectado: x.id === yo.id || conectado({ visto_at, entro_at }, t) })), juego: st ? m.vista(st, mio?.rol === 'jugador' ? yo.id : null) : null, puntos: st?.puntos || {}, fin: st?.fin || null, ahora: ahora() };
 }
 
@@ -58,8 +67,13 @@ export function routes(r) {
     // La partida en la que estoy jugando (para volver sola si se cerró la app o se cayó la conexión)
     const yo = await socioDeSesion(c).catch(() => null);
     const mia = yo ? await one(c.env, `SELECT s.id, s.codigo, s.juego, s.estado FROM ro_juego_salas s JOIN ro_juego_jugadores j ON j.sala_id = s.id AND j.socio_id = ?
-      WHERE s.business_id = ? AND s.estado <> 'terminada' AND j.activo = 1 AND s.updated_at > ? ORDER BY s.updated_at DESC LIMIT 1`, yo.id, c.businessId, ahora() - 6 * 3600000) : null;
-    return json({ abiertas, recientes, mia });
+      WHERE s.estado <> 'terminada' AND j.activo = 1 AND s.updated_at > ? ORDER BY s.updated_at DESC LIMIT 1`, yo.id, ahora() - 6 * 3600000) : null;
+    // Invitaciones de las últimas 6 horas a salas que siguen esperando (de mi club o de otros)
+    const invitaciones = yo ? await all(c.env, `SELECT s.id, s.codigo, s.juego, b.name club, COALESCE(k.programa, 'rotaract') programa, a.nombre invita FROM ro_juego_invitaciones i
+      JOIN ro_juego_salas s ON s.id = i.sala_id JOIN businesses b ON b.id = s.business_id LEFT JOIN ro_club_config k ON k.business_id = s.business_id LEFT JOIN ro_socios a ON a.id = i.invito_id
+      WHERE i.socio_id = ? AND s.estado = 'espera' AND i.created_at > ? AND NOT EXISTS (SELECT 1 FROM ro_juego_jugadores j WHERE j.sala_id = s.id AND j.socio_id = i.socio_id)
+      ORDER BY i.id DESC LIMIT 5`, yo.id, ahora() - 6 * 3600000) : [];
+    return json({ abiertas, recientes, mia, invitaciones: invitaciones.map(({ programa, ...x }) => ({ ...x, club: conSigla(x.club, programa) })) });
   });
 
   r.post('/api/juegos/salas', `tenant:${MOD}`, async (c) => {
@@ -87,7 +101,8 @@ export function routes(r) {
 
   r.post('/api/juegos/unirse', `tenant:${MOD}`, async (c) => {
     const yo = await socioDeSesionOError(c), cod = String((await readJson(c.req)).codigo || '').trim().toUpperCase();
-    const s = await one(c.env, "SELECT * FROM ro_juego_salas WHERE business_id = ? AND codigo = ? AND estado <> 'terminada'", c.businessId, cod);
+    const s = await one(c.env, "SELECT * FROM ro_juego_salas WHERE business_id = ? AND codigo = ? AND estado <> 'terminada'", c.businessId, cod)
+      || await one(c.env, `SELECT s.* FROM ro_juego_salas s JOIN ro_juego_invitaciones i ON i.sala_id = s.id AND i.socio_id = ? WHERE s.codigo = ? AND s.estado <> 'terminada' ORDER BY s.id DESC LIMIT 1`, yo.id, cod);
     if (!s) throw new HttpError(404, 'No hay una sala abierta con ese código');
     const ya = await one(c.env, 'SELECT rol FROM ro_juego_jugadores WHERE sala_id = ? AND socio_id = ?', s.id, yo.id);
     if (ya) { await c.env.DB.prepare('UPDATE ro_juego_jugadores SET activo = 1, visto_at = ? WHERE sala_id = ? AND socio_id = ?').bind(ahora(), s.id, yo.id).run(); return json(await vistaSala(c, s, yo)); }
@@ -95,14 +110,14 @@ export function routes(r) {
     let rol = 'jugador';
     if (s.estado !== 'espera' || n >= m.max) { if (!m.espectadores) throw new HttpError(409, s.estado !== 'espera' ? 'La partida ya empezó' : 'La sala está llena'); rol = 'espectador'; }
     await c.env.DB.batch([
-      c.env.DB.prepare('INSERT INTO ro_juego_jugadores (business_id, sala_id, socio_id, orden, rol, entro_at, visto_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(c.businessId, s.id, yo.id, n, rol, ahora(), ahora()),
+      c.env.DB.prepare('INSERT INTO ro_juego_jugadores (business_id, sala_id, socio_id, orden, rol, entro_at, visto_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(s.business_id, s.id, yo.id, n, rol, ahora(), ahora()),
       c.env.DB.prepare('UPDATE ro_juego_salas SET version = version + 1, updated_at = ? WHERE id = ?').bind(ahora(), s.id),
     ]);
-    return json(await vistaSala(c, await salaOr404(c, s.id), yo));
+    return json(await vistaSala(c, await salaOr404(c, s.id, yo), yo));
   });
 
   r.get('/api/juegos/salas/:id', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c); let s = await salaOr404(c, c.params.id);
+    const yo = await socioDeSesionOError(c); let s = await salaOr404(c, c.params.id, yo);
     const t = ahora();
     // Latido: este celular sigue conectado (se escribe como máximo cada 8 s por jugador)
     await c.env.DB.prepare('UPDATE ro_juego_jugadores SET visto_at = ?, activo = 1 WHERE sala_id = ? AND socio_id = ? AND (visto_at IS NULL OR visto_at < ?)').bind(t, s.id, yo.id, t - 8000).run();
@@ -112,46 +127,46 @@ export function routes(r) {
       const anf = jug.find((x) => x.id === s.anfitrion_id);
       if (!anf || (anf.visto_at || anf.entro_at || 0) < t - RELEVO) {
         const nuevo = jug.find((x) => x.id !== s.anfitrion_id && conectado(x, t));
-        if (nuevo) { await c.env.DB.prepare('UPDATE ro_juego_salas SET anfitrion_id = ?, version = version + 1, updated_at = ? WHERE id = ? AND anfitrion_id = ?').bind(nuevo.id, t, s.id, s.anfitrion_id).run(); s = await salaOr404(c, s.id); }
+        if (nuevo) { await c.env.DB.prepare('UPDATE ro_juego_salas SET anfitrion_id = ?, version = version + 1, updated_at = ? WHERE id = ? AND anfitrion_id = ?').bind(nuevo.id, t, s.id, s.anfitrion_id).run(); s = await salaOr404(c, s.id, yo); }
       }
     }
     // Tiempo de turno vencido (parqués, rotacartas): se aplica al consultar
     const m = JUEGOS[s.juego];
-    if (s.estado === 'jugando' && m.vencido && s.datos) { const st = JSON.parse(s.datos); if (m.vencido(st, ahora()) && (await guardar(c, s, st))) s = await salaOr404(c, s.id); }
+    if (s.estado === 'jugando' && m.vencido && s.datos) { const st = JSON.parse(s.datos); if (m.vencido(st, ahora()) && (await guardar(c, s, st))) s = await salaOr404(c, s.id, yo); }
     if (Number(c.url.searchParams.get('v')) === s.version) return json({ v: s.version, ahora: ahora() });
     return json(await vistaSala(c, s, yo));
   });
 
   r.post('/api/juegos/salas/:id/iniciar', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id), m = JUEGOS[s.juego];
+    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo), m = JUEGOS[s.juego];
     if (s.anfitrion_id !== yo.id) throw new HttpError(403, 'Solo quien creó la sala la empieza');
     if (s.estado !== 'espera') throw new HttpError(409, 'La partida ya empezó');
     const t = ahora(), jug = (await jugadoresDe(c, s.id)).filter((x) => x.rol === 'jugador' && x.activo && (x.id === yo.id || (x.visto_at || x.entro_at || 0) > t - 60000));
     if (jug.length < m.min) throw new HttpError(400, `Faltan jugadores: este juego es de ${m.min} a ${m.max}`);
     if (jug.length > m.max) throw new HttpError(400, `Sobran jugadores: este juego es de ${m.min} a ${m.max}`);
     // Banco del club (o del reto del distrito) para los juegos con preguntas, palabras, frases o casillas
-    const opciones = { ...(s.opciones ? JSON.parse(s.opciones) : {}), ...opcionesDesde(m.id, await bancoActivo(c.env, c.businessId, m.id, { reto: !!s.reto_id })) };
+    const opciones = { ...(s.opciones ? JSON.parse(s.opciones) : {}), ...opcionesDesde(m.id, await bancoActivo(c.env, s.business_id, m.id, { reto: !!s.reto_id })) };
     const st = m.iniciar({ jugadores: jug.map((x) => ({ id: x.id, nombre: x.nombre.split(' ')[0] })), opciones });
     if (!(await guardar(c, s, st))) throw new HttpError(409, 'La sala cambió, intenta de nuevo');
-    return json(await vistaSala(c, await salaOr404(c, s.id), yo));
+    return json(await vistaSala(c, await salaOr404(c, s.id, yo), yo));
   });
 
   r.post('/api/juegos/salas/:id/accion', `tenant:${MOD}`, async (c) => {
     const yo = await socioDeSesionOError(c), b = await readJson(c.req);
     for (let intento = 0; intento < 4; intento++) {
-      const s = await salaOr404(c, c.params.id), m = JUEGOS[s.juego];
+      const s = await salaOr404(c, c.params.id, yo), m = JUEGOS[s.juego];
       if (s.estado !== 'jugando' || !s.datos) throw new HttpError(409, s.estado === 'espera' ? 'La partida aún no empieza' : 'La partida terminó');
       const st = JSON.parse(s.datos);
       if (!st.jugadores.some((p) => p.id === yo.id)) throw new HttpError(403, 'Estás viendo la partida: no juegas en esta sala');
       m.vencido?.(st, ahora());
       try { m.accion(st, yo.id, String(b.tipo || ''), b.datos || {}, { anfitrion: s.anfitrion_id === yo.id }); } catch (e) { throw new HttpError(e.status || 400, e.message); }
-      if (await guardar(c, s, st)) return json(await vistaSala(c, await salaOr404(c, s.id), yo));
+      if (await guardar(c, s, st)) return json(await vistaSala(c, await salaOr404(c, s.id, yo), yo));
     }
     throw new HttpError(409, 'Hubo jugadas al mismo tiempo: intenta de nuevo');
   });
 
   r.post('/api/juegos/salas/:id/salir', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id);
+    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
     if (s.estado === 'espera') {
       if (s.anfitrion_id === yo.id) await c.env.DB.prepare("UPDATE ro_juego_salas SET estado = 'terminada', version = version + 1, updated_at = ? WHERE id = ?").bind(ahora(), s.id).run();
       else await c.env.DB.batch([c.env.DB.prepare('DELETE FROM ro_juego_jugadores WHERE sala_id = ? AND socio_id = ?').bind(s.id, yo.id), c.env.DB.prepare('UPDATE ro_juego_salas SET version = version + 1, updated_at = ? WHERE id = ?').bind(ahora(), s.id)]);
@@ -160,10 +175,46 @@ export function routes(r) {
   });
 
   r.post('/api/juegos/salas/:id/cerrar', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id);
-    if (s.anfitrion_id !== yo.id && !['owner', 'admin'].includes(c.role)) throw new HttpError(403, 'Solo quien creó la sala la cierra');
+    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
+    if (s.anfitrion_id !== yo.id && !(s.business_id === c.businessId && ['owner', 'admin'].includes(c.role))) throw new HttpError(403, 'Solo quien creó la sala la cierra');
     await c.env.DB.prepare("UPDATE ro_juego_salas SET estado = 'terminada', version = version + 1, updated_at = ? WHERE id = ?").bind(ahora(), s.id).run();
     return json({ ok: true });
+  });
+
+  // A quién se puede invitar: socios con cuenta de mi club y de los clubes de mi distrito (mismo programa)
+  r.get('/api/juegos/salas/:id/invitables', `tenant:${MOD}`, async (c) => {
+    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
+    const d = await distritoDe(c.env, s.business_id), q = String(c.url.searchParams.get('q') || '').trim().slice(0, 60);
+    const rows = await all(c.env, `SELECT so.id, so.nombre, so.business_id, b.name club, COALESCE(k.programa, 'rotaract') programa,
+        EXISTS (SELECT 1 FROM ro_juego_invitaciones i WHERE i.sala_id = ? AND i.socio_id = so.id) invitado,
+        EXISTS (SELECT 1 FROM ro_juego_jugadores j WHERE j.sala_id = ? AND j.socio_id = so.id) adentro
+      FROM ro_socios so JOIN businesses b ON b.id = so.business_id LEFT JOIN ro_club_config k ON k.business_id = so.business_id
+      WHERE so.user_id IS NOT NULL AND so.estado IN ('activo', 'aspirante') AND so.id <> ? AND (so.business_id = ? OR so.${EN_DISTRITO}) AND (? = '' OR so.nombre LIKE ? OR b.name LIKE ?)
+      ORDER BY so.business_id = ? DESC, b.name, so.nombre LIMIT 800`, s.id, s.id, yo.id, s.business_id, ...enDistrito(c.env, d.codigo, d.programa), q, `%${q}%`, `%${q}%`, s.business_id);
+    return json({ rows: rows.map(({ programa, ...x }) => ({ ...x, club: conSigla(x.club, programa), mio: x.business_id === s.business_id, invitado: !!x.invitado, adentro: !!x.adentro })) });
+  });
+
+  r.post('/api/juegos/salas/:id/invitar', `tenant:${MOD}`, async (c) => {
+    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
+    if (s.estado === 'terminada') throw new HttpError(409, 'La partida terminó');
+    const ids = [...new Set(((await readJson(c.req)).socios || []).map(Number).filter(Boolean))].slice(0, 30);
+    if (!ids.length) throw new HttpError(400, 'Elige a quién invitar');
+    const d = await distritoDe(c.env, s.business_id);
+    const ok = await all(c.env, `SELECT so.id, so.user_id, so.business_id FROM ro_socios so WHERE so.id IN (${ids.map(() => '?').join(',')}) AND so.user_id IS NOT NULL
+      AND so.estado IN ('activo', 'aspirante') AND (so.business_id = ? OR so.${EN_DISTRITO})`, ...ids, s.business_id, ...enDistrito(c.env, d.codigo, d.programa));
+    if (!ok.length) throw new HttpError(400, 'Solo puedes invitar socios con cuenta de tu club o de los clubes de tu distrito');
+    const t = ahora();
+    await c.env.DB.batch(ok.map((x) => c.env.DB.prepare('INSERT INTO ro_juego_invitaciones (sala_id, business_id, socio_id, socio_biz, invito_id, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(sala_id, socio_id) DO UPDATE SET created_at = excluded.created_at, invito_id = excluded.invito_id')
+      .bind(s.id, s.business_id, x.id, x.business_id, yo.id, t)));
+    const juego = JUEGOS[s.juego], club = conSigla((await one(c.env, 'SELECT name FROM businesses WHERE id = ?', s.business_id))?.name || '', d.programa);
+    // Cada invitado recibe el aviso en SU club (abrirlo lo lleva a Juegos de su club con el código: entra como invitado)
+    const porClub = {};
+    for (const x of ok) (porClub[x.business_id] ||= []).push(x.user_id);
+    enSegundoPlano(c, Promise.all(Object.entries(porClub).map(([biz, users]) => notificarUsuarios(c.env, biz, users, {
+      tipo: 'juego', titulo: `${yo.nombre.split(' ')[0]} te invitó a jugar ${juego.emoji} ${juego.nombre}`,
+      cuerpo: `${biz === s.business_id ? '' : `${club} · `}Sala ${s.codigo}`, url: `/staff/juegos.html?codigo=${s.codigo}`,
+    }))));
+    return json({ ok: true, invitados: ok.length });
   });
 
   // Ranking del año rotario: puntos y partidas ganadas por socio
