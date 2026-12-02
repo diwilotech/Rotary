@@ -91,48 +91,110 @@
       <div class="jg-mesa">${v.mesa.length ? v.mesa.map((f) => ficha(f, '', f[0] === f[1])).join('') : '<span class="text-body-secondary small">La mesa está vacía</span>'}</div>
       <div class="small text-center text-body-secondary my-2">${esc(v.ultimo || '')}</div>${fin}<div class="text-center my-2">${accion}</div>${mano}`;
   };
-  /* Parqués: tablero circular (pista), llegadas hacia el centro (cielo) y cárceles afuera */
+  /* Parqués colombiano: tablero en cruz (4) o estrella (6 u 8) de madera. Cada color tiene su brazo: carril del centro
+     = su llegada al cielo, salida en el brazo, cárcel en la esquina y su triángulo en el cielo. 17 casillas por color:
+     8 hacia afuera, la punta (seguro) y 8 hacia adentro. */
+  const caraDado = (n, cls = '') => `<span class="jg-dado3 ${cls}">${Array.from({ length: 9 }, (_, i) => `<i class="${PIPS[n].includes(i) ? 'p' : ''}"></i>`).join('')}</span>`;
   T.parques = (v, k) => {
-    const S = 360, C = S / 2, R = 150, L = v.L, pos = {};
-    const ang = (a) => (2 * Math.PI * a) / L - Math.PI / 2;
-    const xy = (r, t) => [C + r * Math.cos(t), C + r * Math.sin(t)];
-    const seg = new Set(v.seguros), dueno = {}; for (const [id, p] of Object.entries(v.puesto)) dueno[p] = Number(id);
-    const colorPuesto = (p) => (dueno[p] ? v.color[dueno[p]] : '#cbd5e1');
-    let svg = '';
-    for (let a = 0; a < L; a++) { const p = Math.floor(a / v.SEG), [x, y] = xy(R, ang(a)), sal = a % v.SEG === 0;
-      svg += `<circle cx="${x}" cy="${y}" r="${sal ? 6.5 : 5}" fill="${sal ? colorPuesto(p) : '#fff'}" stroke="${colorPuesto(p)}" stroke-width="1.6"/>${seg.has(a) && !sal ? `<text x="${x}" y="${y + 3}" font-size="8" text-anchor="middle" fill="${colorPuesto(p)}">★</text>` : ''}`; }
-    for (let p = 0; p < v.puestos; p++) {   // llegada de cada puesto: 8 casillas hacia el centro
-      const t = ang(p * v.SEG - 5);
-      for (let h = 1; h <= 8; h++) { const [x, y] = xy(R - h * 14, t); svg += `<circle cx="${x}" cy="${y}" r="4.5" fill="${colorPuesto(p)}" opacity=".28"/>`; }
-      const [jx, jy] = xy(R + 26, ang(p * v.SEG + 8)); svg += `<circle cx="${jx}" cy="${jy}" r="15" fill="${colorPuesto(p)}" opacity=".14" stroke="${colorPuesto(p)}"/>`;
+    const n = v.puestos, S = 400, C = S / 2, SEGc = v.SEG, L = v.L;
+    const r0f = 1.5 / Math.tan(Math.PI / n), c = (S / 2 - 12) / (r0f + 9.2), r0 = r0f * c;
+    const dueno = {}; for (const [id, p] of Object.entries(v.puesto)) dueno[p] = Number(id);
+    const colorP = (p) => (dueno[p] !== undefined ? v.color[dueno[p]] : '#a8a29e');
+    const th = (A) => (2 * Math.PI * A) / n - Math.PI / 2;
+    const pt = (A, x, y) => { const t = th(A); return [C + x * Math.cos(t) - y * Math.sin(t), C + x * Math.sin(t) + y * Math.cos(t)]; };
+    const celda = (A, col, d) => pt(A, r0 + (d + 0.5) * c, col * c);
+    // casilla de la pista (índice absoluto) → brazo, carril y distancia al centro
+    const pista = (a) => { const q = Math.floor(a / SEGc), r = a % SEGc, A = r >= 4 ? (q + 1) % n : q, s = r >= 4 ? r - 4 : r + 13;
+      return s < 8 ? [A, -1, s] : s === 8 ? [A, 0, 8] : [A, 1, 16 - s]; };
+    const seg = new Set(v.seguros), salidas = new Set(Array.from({ length: n }, (_, p) => p * SEGc));
+    const f2 = (x) => x.toFixed(1);
+    const rect = (A, col, d, fill, extra = '') => { const [x, y] = celda(A, col, d); return `<rect x="${f2(x - c / 2 + 0.6)}" y="${f2(y - c / 2 + 0.6)}" width="${f2(c - 1.2)}" height="${f2(c - 1.2)}" rx="2" fill="${fill}" stroke="#3b2a1a" stroke-width=".8" transform="rotate(${f2((th(A) * 180) / Math.PI)} ${f2(x)} ${f2(y)})" ${extra}/>`; };
+    let svg = `<defs><radialGradient id="pqf" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></radialGradient>
+      <linearGradient id="pqm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8a5a2b"/><stop offset=".5" stop-color="#6b4220"/><stop offset="1" stop-color="#8a5a2b"/></linearGradient></defs>
+      <rect x="2" y="2" width="${S - 4}" height="${S - 4}" rx="18" fill="url(#pqm)"/><rect x="8" y="8" width="${S - 16}" height="${S - 16}" rx="14" fill="#1f5135"/>`;
+    // cárceles en las esquinas (entre el brazo de cada color y el siguiente)
+    const jr = Math.min(3.3 * c, (r0 + 5.6 * c) * Math.sin(Math.PI / n) - 1.75 * c), carcel = {};
+    for (let p = 0; p < n; p++) {
+      const t = th(p) + Math.PI / n, rr = r0 + 5.6 * c, x = C + rr * Math.cos(t), y = C + rr * Math.sin(t); carcel[p] = [x, y];
+      svg += `<rect x="${f2(x - jr)}" y="${f2(y - jr)}" width="${f2(2 * jr)}" height="${f2(2 * jr)}" rx="${f2(jr * 0.35)}" fill="${colorP(p)}" stroke="#fff" stroke-width="2" opacity="${dueno[p] !== undefined ? 1 : 0.45}"/>
+        <rect x="${f2(x - jr * 0.78)}" y="${f2(y - jr * 0.78)}" width="${f2(1.56 * jr)}" height="${f2(1.56 * jr)}" rx="${f2(jr * 0.25)}" fill="#fff" opacity=".22"/>
+        <text x="${f2(x)}" y="${f2(y + jr * 0.92)}" font-size="${f2(Math.min(8, jr * 0.24))}" text-anchor="middle" fill="#fff" font-weight="800" letter-spacing=".5" opacity=".9">CÁRCEL</text>`;
     }
-    svg += `<circle cx="${C}" cy="${C}" r="22" fill="#fff8e1" stroke="#F7A81B" stroke-width="2"/><text x="${C}" y="${C + 4}" font-size="11" text-anchor="middle" fill="#9a6a00" font-weight="700">CIELO</text>`;
-    const miTurno = v.turno === k.yo, op = v.opciones, sel = k.sel || (op && op.dados.length === 1 ? { dado: 0 } : op && !op.dados.length && op.premios.length === 1 ? { premio: 0 } : null);
+    // brazos: pista (marfil), carril de llegada (del color), punta y salida
+    for (let a = 0; a < L; a++) { const [A, col, d] = pista(a), p = Math.floor(a / SEGc);
+      const sal = salidas.has(a), fill = sal ? colorP(p) : '#fbf3e1';
+      svg += rect(A, col, d, fill);
+      const [x, y] = celda(A, col, d);
+      if (sal) svg += `<text x="${f2(x)}" y="${f2(y + 2.6)}" font-size="${f2(c * 0.42)}" text-anchor="middle" fill="#fff" font-weight="800">SAL</text>`;
+      else if (seg.has(a)) svg += `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(c * 0.36)}" fill="none" stroke="${colorP((p + 1) % n)}" stroke-width="1.6"/><text x="${f2(x)}" y="${f2(y + c * 0.17)}" font-size="${f2(c * 0.46)}" text-anchor="middle" fill="${colorP((p + 1) % n)}">★</text>`; }
+    for (let A = 0; A < n; A++) for (let d = 0; d < 8; d++) svg += rect(A, 0, d, colorP(A), `opacity="${d % 2 ? 0.78 : 0.95}"`);
+    // cielo: un triángulo por color
+    const R1 = Math.hypot(r0, 1.5 * c), vx = (t) => [C + R1 * Math.cos(t), C + R1 * Math.sin(t)];
+    for (let A = 0; A < n; A++) { const [x1, y1] = vx(th(A) - Math.PI / n), [x2, y2] = vx(th(A) + Math.PI / n); svg += `<polygon points="${C},${C} ${f2(x1)},${f2(y1)} ${f2(x2)},${f2(y2)}" fill="${colorP(A)}" stroke="#fff" stroke-width="1.5"/>`; }
+    svg += `<circle cx="${C}" cy="${C}" r="${f2(Math.min(r0 * 0.55, 1.4 * c))}" fill="#fff8e1" stroke="#F7A81B" stroke-width="2"/><text x="${C}" y="${C + 3}" font-size="${f2(Math.min(9, c * 0.55))}" text-anchor="middle" fill="#9a6a00" font-weight="800">CIELO</text>`;
+
+    // dónde va una ficha (avance p del jugador id, ficha i)
+    const lugar = (id, p, i) => { const P = v.puesto[id];
+      if (p < 0) { const [x, y] = carcel[P], o = jr * 0.42; return [x + (i % 2 ? o : -o), y + (i < 2 ? -o : o)]; }
+      if (p >= v.CIELO) { const t = th(P), rr = r0 * 0.72 + (i % 2) * 0.4 * c; return [C + rr * Math.cos(t) + (i < 2 ? -1 : 1) * 0.3 * c * Math.sin(t), C + rr * Math.sin(t) - (i < 2 ? -1 : 1) * 0.3 * c * Math.cos(t)]; }
+      if (p > v.SAL) return celda(P, 0, 8 - (p - v.SAL));
+      return celda(...pista((P * SEGc + p) % L)); };
+    const miTurno = v.turno === k.yo, op = v.opciones;
+    // dado elegido: el que eligió o el primero que sirve
+    let sel = k.sel;
+    if (!sel && op) { const i = op.dados.findIndex((x) => x.length); sel = i >= 0 ? { dado: i } : op.premios.findIndex((x) => x.length) >= 0 ? { premio: op.premios.findIndex((x) => x.length) } : null; }
+    const nSel = sel && op ? (sel.premio !== undefined ? v.premios[sel.premio] : v.pendientes[sel.dado]) : null;
     const movibles = !miTurno ? [] : v.fase === 'al_cielo' ? v.fichas[k.yo].map((p, i) => (p >= 0 && p < v.CIELO ? i : -1)).filter((i) => i >= 0) : sel && op ? (sel.premio !== undefined ? op.premios[sel.premio] : op.dados[sel.dado]) || [] : [];
-    for (const [ids, fs] of Object.entries(v.fichas)) {
-      const id = Number(ids), p0 = v.puesto[id];
-      fs.forEach((p, i) => {
-        let x, y;
-        if (p < 0) [x, y] = xy(R + 26, ang(p0 * v.SEG + 8)).map((n, z) => n + [[-6, -6], [6, -6], [-6, 6], [6, 6]][i][z]);
-        else if (p >= v.CIELO) { const t = (2 * Math.PI * (p0 * 4 + i)) / (v.puestos * 4); [x, y] = [C + 12 * Math.cos(t), C + 12 * Math.sin(t)]; }
-        else if (p > v.SAL) [x, y] = xy(R - (p - v.SAL) * 14, ang(p0 * v.SEG - 5));
-        else [x, y] = xy(R, ang((p0 * v.SEG + p) % L));
-        const key = `${Math.round(x)},${Math.round(y)}`; pos[key] = (pos[key] || 0) + 1; const off = (pos[key] - 1) * 3;
-        const puede = id === k.yo && movibles.includes(i);
-        const d = v.fase === 'al_cielo' ? { act: 'al_cielo', d: { f: i } } : { act: 'mover', d: { ...(sel || {}), f: i } };
-        svg += `<g ${puede ? `data-act="${d.act}" data-d="${D(d.d)}" class="jg-fpq"` : ''}><circle cx="${x + off}" cy="${y - off}" r="${puede ? 7.5 : 6}" fill="${v.color[id]}" stroke="${puede ? '#111' : '#fff'}" stroke-width="${puede ? 2.5 : 1.5}"/></g>`;
-      });
+    // vista previa: a dónde llega cada ficha que se puede mover
+    if (nSel && v.fase === 'mover') for (const i of movibles) { const [x, y] = lugar(k.yo, v.fichas[k.yo][i] + nSel, 0); svg += `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(c * 0.42)}" fill="none" stroke="${v.color[k.yo]}" stroke-width="2" stroke-dasharray="3 2" class="jg-pq-dest"/>`; }
+    const cuenta = {}, fichas = [];
+    for (const [ids, fs] of Object.entries(v.fichas)) { const id = Number(ids);
+      fs.forEach((p, i) => { const [x, y] = lugar(id, p, i), key = p < 0 || p >= v.CIELO ? `${id}:${p}:${i}` : `${Math.round(x)},${Math.round(y)}`; cuenta[key] = (cuenta[key] || 0) + 1; fichas.push({ id, i, p, x, y, n: cuenta[key] - 1 }); }); }
+    const rf = c * 0.36;
+    for (const f of fichas) {
+      const puede = f.id === k.yo && movibles.includes(f.i), o = f.n * rf * 0.55, x = f.x + o, y = f.y - o;
+      const d = v.fase === 'al_cielo' ? { act: 'al_cielo', d: { f: f.i } } : { act: 'mover', d: { ...(sel || {}), f: f.i } };
+      svg += `<g ${puede ? `data-act="${d.act}" data-d="${D(d.d)}" class="jg-fpq on"` : ''}>${puede ? `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(rf + 4)}" fill="none" stroke="#fde047" stroke-width="3" class="jg-pq-luz"/>` : ''}
+        <ellipse cx="${f2(x + 1)}" cy="${f2(y + rf * 0.75)}" rx="${f2(rf)}" ry="${f2(rf * 0.4)}" fill="#000" opacity=".3"/>
+        <circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(rf)}" fill="${v.color[f.id]}" stroke="#fff" stroke-width="1.6"/><circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(rf)}" fill="url(#pqf)"/>
+        <circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(rf * 0.45)}" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1"/>${puede ? `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(rf + 7)}" fill="transparent"/>` : ''}</g>`;
     }
-    const dados = v.dados ? `<span class="jg-dados">${v.dados.map((n) => `<span class="jg-dado">${'⚀⚁⚂⚃⚄⚅'[n - 1]}</span>`).join('')}</span>` : '';
-    let ctrl = '';
-    if (miTurno && v.fase === 'tirar') ctrl = btn('tirar', {}, '<i class="bi bi-dice-5 me-1"></i>Tirar los dados', 'btn-primary btn-lg');
-    else if (miTurno && v.fase === 'mover') ctrl = `<div class="d-flex flex-wrap gap-1 justify-content-center">${v.pendientes.map((n, i) => `<button type="button" class="btn ${sel?.dado === i ? 'btn-dark' : 'btn-outline-dark'}" data-sel="${D({ dado: i })}" ${op.dados[i].length ? '' : 'disabled'}>Mover ${n}</button>`).join('')}
-      ${v.premios.map((n, i) => `<button type="button" class="btn ${sel?.premio === i ? 'btn-warning' : 'btn-outline-warning'}" data-sel="${D({ premio: i })}" ${op.premios[i].length ? '' : 'disabled'}>Premio ${n}</button>`).join('')}${btn('pasar', {}, 'Pasar', 'btn-light')}</div>
-      <div class="small text-body-secondary mt-1">${sel ? 'Toca la ficha resaltada' : 'Elige un dado'}</div>`;
-    else if (miTurno && v.fase === 'al_cielo') ctrl = '<div class="fw-semibold">¡Tres pares! Toca la ficha que mandas al cielo</div>';
-    else ctrl = `<div class="small">Turno de <b style="color:${v.color[v.turno]}">${esc(quien(k, v.turno))}</b></div>`;
-    return `<div class="d-flex align-items-center justify-content-center gap-2 mb-1"><span class="jg-chip" style="border-color:${v.color[k.yo] || '#ccc'}">${k.juega(k.yo) ? `Tu color <i class="bi bi-circle-fill" style="color:${v.color[k.yo]}"></i>` : 'Viendo la partida'}</span>${dados}${reloj(v.deadline)}</div>
-      <svg class="jg-parques" viewBox="0 0 ${S} ${S}">${svg}</svg><div class="small text-center text-body-secondary">${esc(v.log || '')}</div><div class="text-center mt-2">${ctrl}</div>`;
+
+    // jugadores: color, cuántas en cárcel, en juego y en el cielo
+    const ids = Object.keys(v.puesto).map(Number);
+    const fila = ids.map((id) => { const fs = v.fichas[id], carc = fs.filter((p) => p < 0).length, cie = fs.filter((p) => p >= v.CIELO).length;
+      return `<span class="jg-pq-j ${v.turno === id ? 'on' : ''}" style="--c:${v.color[id]}"><i></i>${esc(id === k.yo ? 'Tú' : quien(k, id))}<small>🔒${carc} · 🏃${4 - carc - cie} · 👑${cie}</small></span>`; }).join('');
+    // dados de la tirada: los usados se ven apagados
+    let dados = '';
+    if (v.dados) { const quedan = [...(v.pendientes || [])]; dados = v.dados.map((x) => { const j = quedan.indexOf(x); const usado = v.fase === 'mover' && j < 0; if (j >= 0) quedan.splice(j, 1); return caraDado(x, usado ? 'usado' : ''); }).join(''); }
+    const mias = v.fichas[k.yo] || [], enJuego = mias.filter((p) => p >= 0 && p < v.CIELO).length;
+    let aviso = '', ctrl = '';
+    if (v.fase === 'fin') aviso = '¡Partida terminada!';
+    else if (miTurno && v.fase === 'tirar') {
+      aviso = enJuego ? (v.dados && v.dados[0] === v.dados[1] ? '¡Sacaste par! Vuelve a tirar' : 'Te toca: tira los dados') : `Tus fichas están en la cárcel: saca <b>par</b> para salir${v.intentos ? ` (intento ${v.intentos + 1} de 3)` : ' (tienes 3 intentos)'}`;
+      ctrl = btn('tirar', {}, '<i class="bi bi-dice-5 me-1"></i>Tirar los dados', 'btn-warning btn-lg fw-bold px-4 shadow-sm');
+    } else if (miTurno && v.fase === 'mover') {
+      aviso = movibles.length ? `Mueves <b>${nSel}</b>: toca una de tus fichas que brillan (el círculo punteado muestra a dónde llega)` : 'Con ese dado no puedes mover: elige otro';
+      ctrl = `<div class="d-flex flex-wrap gap-2 justify-content-center align-items-center">${v.pendientes.map((x, i) => `<button type="button" class="jg-pq-op ${sel?.dado === i ? 'on' : ''}" data-sel="${D({ dado: i })}" ${op.dados[i].length ? '' : 'disabled'} title="Mover ${x}">${caraDado(x)}<span>Mover ${x}</span></button>`).join('')}
+        ${v.premios.map((x, i) => `<button type="button" class="jg-pq-op premio ${sel?.premio === i ? 'on' : ''}" data-sel="${D({ premio: i })}" ${op.premios[i].length ? '' : 'disabled'}><b>+${x}</b><span>Premio</span></button>`).join('')}
+        ${btn('pasar', {}, 'No muevo, paso', 'btn-sm btn-outline-light')}</div>`;
+    } else if (miTurno && v.fase === 'al_cielo') aviso = '¡Tres pares seguidos! Toca la ficha que mandas directo al cielo 👑';
+    else aviso = `Turno de <b style="color:${v.color[v.turno]}">${esc(quien(k, v.turno))}</b>${v.dados ? ' · sacó' : ''}`;
+    const reglas = `<details class="jg-pq-reglas"><summary>¿Cómo se juega?</summary><ul>
+      <li>Cada quien tiene 4 fichas en su <b>cárcel</b> (la esquina de su color). Para salir hay que sacar <b>par</b>: 1-1 o 6-6 sacan todas; otro par saca dos.</li>
+      <li>Salen a la casilla <b>SAL</b> de su color y le dan la vuelta al tablero; al llegar a la punta de su brazo entran por el carril de su color hasta el <b>cielo</b>.</li>
+      <li>Con cada dado mueves una ficha (puede ser la misma). Al cielo se llega con el número exacto.</li>
+      <li>Si caes donde hay una ficha de otro color, <b>la mandas a la cárcel</b> y ganas 20 casillas de premio. Coronar una ficha da 10.</li>
+      <li>En las <b>★</b> y en las salidas nadie come. Dos fichas tuyas juntas hacen <b>barrera</b>: nadie pasa.</li>
+      <li>Par = vuelves a tirar; tres pares seguidos mandan una ficha al cielo. Hay 20 segundos por jugada.</li></ul></details>`;
+    return `<div class="jg-pq">
+      <div class="jg-pq-top">${fila}</div>
+      <div class="jg-pq-barra" style="--c:${v.color[v.turno] || '#999'}"><span class="jg-pq-aviso">${aviso}</span><span class="d-flex align-items-center gap-1">${dados}${reloj(v.deadline)}</span></div>
+      <svg class="jg-parques" viewBox="0 0 ${S} ${S}">${svg}</svg>
+      <div class="jg-pq-log">${esc(v.log || '')}</div>
+      <div class="text-center mt-2">${ctrl}</div>
+      ${k.juega(k.yo) ? `<div class="text-center small mt-2">Tu color <i class="bi bi-circle-fill" style="color:${v.color[k.yo]}"></i></div>` : '<div class="text-center small mt-2 text-body-secondary">Viendo la partida</div>'}
+      ${reglas}</div>`;
   };
   /* RotaCartas */
   const COLC = { azul: '#17458F', oro: '#E08E0B', arandano: '#D41367', celeste: '#0067C8' };
