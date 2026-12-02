@@ -1,5 +1,5 @@
 // Ingreso con Google vía Diwilo (src/api/ingreso-externo.js): pase de un solo uso, por correo verificado o por cuenta asociada.
-export default async function ({ check, diwilo, client, newBusiness }) {
+export default async function ({ check, diwilo, client, newBusiness, TS_TOKEN }) {
   const K = await newBusiness('Club Ingreso', { login: true });
   const sub = `g-${Date.now()}`;
   const cfg = (await K.app('/api/config')).data;
@@ -31,4 +31,27 @@ export default async function ({ check, diwilo, client, newBusiness }) {
     && (await nav2('/api/auth/me')).data.user?.email === K.mail && cuentas.some((c) => c.email === 'personal@gmail.com'), JSON.stringify([p2.status, repetido.status, cuentas]));
   await K.app('/api/auth/externo/cuentas/google', { method: 'DELETE' });
   check('Ingreso: al quitar Google, esa cuenta ya no entra', (await diwilo('POST', '/ingreso-externo', { proveedor: 'google', sub: subOtro, email: 'personal@gmail.com', email_verificado: true })).status === 404);
+
+  // Foto de Google cuando la ficha no tiene
+  await K.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Dueño Ingreso', email: K.mail } });
+  const FOTO = 'https://lh3.googleusercontent.com/a/foto-prueba=s96-c';
+  await diwilo('POST', '/ingreso-externo', { proveedor: 'google', sub: `${sub}-f`, email: K.mail, email_verificado: true, foto: FOTO });
+  const fichaK = (await K.app('/api/socios/socios')).data.rows.find((x) => x.email === K.mail);
+  check('Ingreso: si la ficha no tiene foto, queda la de Google', !!fichaK?.foto, JSON.stringify(fichaK));
+
+  // Registro con Google desde el enlace del club: llena el formulario, no pide contraseña, asocia Google y pone la foto
+  const reg = await K.app('/api/socios/registro', { method: 'POST' });
+  const rtok = /\/unirse\/([0-9a-f]{36})$/.exec(reg.data.url || '')?.[1];
+  const gmail = `nuevo${Date.now()}@gmail.com`, gsub = `${sub}-reg`;
+  const pr = await diwilo('POST', '/ingreso-externo', { proveedor: 'google', sub: gsub, email: gmail, email_verificado: true, nombre: 'Lucía María Gómez Ruiz', nombre_dado: 'Lucía María', apellido: 'Gómez Ruiz', foto: FOTO, registro: rtok });
+  const gpase = /#google=([a-f0-9]+)$/.exec(pr.data.path || '')?.[1];
+  const gd = await client()(`/api/registro/google/${gpase}`);
+  check('Registro con Google: vuelve al formulario con nombre, correo y foto de Google', pr.status === 200 && pr.data.path.startsWith(`/unirse/${rtok}#google=`) && gd.data.email === gmail && gd.data.nombres === 'Lucía María' && gd.data.foto === FOTO, JSON.stringify([pr, gd.data]));
+  const L = client();
+  const rr = await L(`/api/registro/${rtok}`, { method: 'POST', body: { primer_nombre: 'Lucía', segundo_nombre: 'María', primer_apellido: 'Gómez', segundo_apellido: 'Ruiz', nombre_usual: 1, apellido_usual: 1,
+    email: 'otro@ejemplo.com', documento: '99887766', fecha_nacimiento: '1999-05-05', password: '', google: gpase, consent: true, adult: true, turnstile: TS_TOKEN } });
+  const lucia = (await K.app('/api/socios/socios')).data.rows.find((x) => x.email === gmail);
+  const pL = await diwilo('POST', '/ingreso-externo', { proveedor: 'google', sub: gsub, email: gmail, email_verificado: true });
+  check('Registro con Google: crea la cuenta sin contraseña con el correo de Google, foto de Google, y luego entra con Google', rr.status === 200 && (await L('/api/auth/me')).data.user?.email === gmail
+    && lucia?.foto && pL.status === 200 && (await L(`/api/registro/google/${gpase}`)).status === 404, JSON.stringify([rr.status, rr.data, lucia, pL.status]));
 }

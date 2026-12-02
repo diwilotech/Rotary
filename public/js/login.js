@@ -123,6 +123,25 @@ if (window.top !== window.self) window.top.location.replace('/');
       for (const k of ['primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido']) f[k].value = info.partes?.[k] || '';
       f.documento.placeholder = info.con_documento ? 'Tu documento (el que tiene el club)' : 'Documento de identidad';
     }
+    // Registro con Google: primero el botón; al volver de Google (#google=<pase>) llena nombre, correo y foto y no pide contraseña
+    let google = null;
+    const gb = f.querySelector('[data-reg-google]'), go = f.querySelector('[data-reg-o]');
+    const pg = new URLSearchParams(location.hash.slice(1)).get('google');
+    if (pg) {
+      history.replaceState(null, '', location.pathname);
+      try {
+        const g = await api(`/api/registro/google/${encodeURIComponent(pg)}`); google = pg;
+        const n = String(g.nombres || '').trim().split(/\s+/), a = String(g.apellidos || '').trim().split(/\s+/);
+        if (!info.personal) { f.primer_nombre.value = n[0] || ''; f.segundo_nombre.value = n.slice(1).join(' '); f.primer_apellido.value = a[0] || ''; f.segundo_apellido.value = a.slice(1).join(' '); }
+        f.email.value = g.email; f.email.readOnly = true;
+        f.password.hidden = true; f.confirm.hidden = true; f.password.required = false; f.confirm.required = false;
+        const box = f.querySelector('[data-reg-gdatos]'); box.hidden = false;
+        box.querySelector('[data-reg-gnombre]').textContent = g.nombre || g.email; box.querySelector('[data-reg-gmail]').textContent = g.email;
+        const im = box.querySelector('[data-reg-gfoto]'); if (g.foto) im.src = g.foto; else im.remove();
+        f.querySelector('[data-yacuenta]').hidden = true;
+      } catch (ex) { err.textContent = ex.message; }
+    }
+    if (!google && cfg?.google) { gb.href = `${cfg.google}&registro=${encodeURIComponent(token)}`; gb.hidden = false; go.hidden = false; }
     if (info.menores) f.querySelector('[data-adulto]').textContent = 'Soy mayor de edad o tengo la autorización de mi madre, padre o acudiente.';
     f.fecha_nacimiento.max = new Date().toISOString().slice(0, 10);
 
@@ -145,8 +164,8 @@ if (window.top !== window.self) window.top.location.replace('/');
       if (n === 1) { if (f.primer_nombre.value.trim().length < 2) return 'Escribe tu primer nombre'; if (f.primer_apellido.value.trim().length < 2) return 'Escribe tu primer apellido'; }
       if (n === 2) { if (f.documento.value.replace(/\D/g, '').length < 5) return 'Escribe tu número de documento de identidad';
         const d = f.fecha_nacimiento.value; if (!d || d > f.fecha_nacimiento.max || d < '1920-01-01') return 'Escribe tu fecha de nacimiento'; }
-      if (n === 3) { if (!f.email.value.includes('@')) return 'Escribe tu correo'; if (f.password.value.length < 8) return 'La contraseña debe tener al menos 8 caracteres';
-        if (f.password.value !== f.confirm.value) return 'Las contraseñas no coinciden'; if (!f.consent.checked || !f.adult.checked) return 'Para continuar, marca las dos autorizaciones'; }
+      if (n === 3) { if (!f.email.value.includes('@')) return 'Escribe tu correo'; if (!google && f.password.value.length < 8) return 'La contraseña debe tener al menos 8 caracteres';
+        if (!google && f.password.value !== f.confirm.value) return 'Las contraseñas no coinciden'; if (!f.consent.checked || !f.adult.checked) return 'Para continuar, marca las dos autorizaciones'; }
       return '';
     };
     const ir = (n) => {
@@ -168,7 +187,7 @@ if (window.top !== window.self) window.top.location.replace('/');
         await api(`/api/registro/${encodeURIComponent(token)}`, { method: 'POST', body: {
           primer_nombre: f.primer_nombre.value, segundo_nombre: f.segundo_nombre.value, primer_apellido: f.primer_apellido.value, segundo_apellido: f.segundo_apellido.value,
           nombre_usual: usual.nombre, apellido_usual: usual.apellido, email: f.email.value, telefono: f.telefono.value, documento: f.documento.value,
-          fecha_nacimiento: f.fecha_nacimiento.value, password: f.password.value, consent: true, adult: true, traslado, turnstile: tsToken('registro') } });
+          fecha_nacimiento: f.fecha_nacimiento.value, password: google ? '' : f.password.value, google: google || undefined, consent: true, adult: true, traslado, turnstile: tsToken('registro') } });
         location.replace('/');
       } catch (ex) {
         tsReset('registro');

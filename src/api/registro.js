@@ -21,19 +21,20 @@ import { verifyTurnstile } from '../lib/turnstile.js';
 import { programa, conSigla } from '../lib/rotaract.js';
 import { startSession, POLICY_VERSION } from './auth.js';
 import { enviar } from '../lib/correo.js';
+import { datosGoogle } from './ingreso-externo.js';
 
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const nuevoToken = () => [...crypto.getRandomValues(new Uint8Array(18))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const enlace = (c, token) => new URL(`/unirse/${token}`, c.url.origin).toString();
 
-async function clubDelToken(env, token) {
+export async function clubDelToken(env, token) {
   if (!/^[0-9a-f]{36}$/.test(String(token || ''))) return null;
   return one(env, `SELECT b.id, b.name, b.status, b.archived_at, k.programa, k.es_distrito FROM ro_club_config k JOIN businesses b ON b.id = k.business_id
     WHERE k.registro_hash = ? AND b.archived_at IS NULL AND b.status = 'active'`, await sha(token));
 }
 
 // Enlace personal: la ficha del socio (sin usuario aún) a la que está atado el token
-async function socioDelToken(env, token) {
+export async function socioDelToken(env, token) {
   if (!/^[0-9a-f]{36}$/.test(String(token || ''))) return null;
   return one(env, `SELECT s.id, s.nombre, s.email, s.documento, s.user_id, b.id AS business_id, b.name, k.programa, k.es_distrito FROM ro_socios s JOIN businesses b ON b.id = s.business_id
     LEFT JOIN ro_club_config k ON k.business_id = s.business_id WHERE s.invita_hash = ? AND b.archived_at IS NULL AND b.status = 'active'`, await sha(token));
@@ -121,6 +122,13 @@ export function routes(r) {
     return json({ activo: false });
   });
 
+  // Registro con Google: lo que entregó Google para llenar el formulario (no gasta el pase)
+  r.get('/api/registro/google/:pase', 'public', async (c) => {
+    const g = await datosGoogle(c.env, c.params.pase);
+    if (!g) throw new HttpError(404, 'Los datos de Google vencieron. Vuelve a tocar «Llenar con Google».');
+    return json({ email: g.email, nombre: g.nombre, nombres: g.nombres, apellidos: g.apellidos, foto: g.foto });
+  });
+
   r.get('/api/registro/:token', 'public', async (c) => {
     const k = await clubDelToken(c.env, c.params.token);
     if (!k) {
@@ -145,7 +153,10 @@ export function routes(r) {
       const doc = soloDigitos(b.documento);
       if (soloDigitos(personal.documento) && soloDigitos(personal.documento) !== doc) throw new HttpError(400, 'La cédula no coincide con la que tiene registrada el club. Revísala o pídele a la junta que la corrija.', 'DOC');
     }
-    const partes = nombrePartes(b), nombre = partes.nombre, mail = cast('email', 'email', b.email);
+    // Con Google: el correo es el que confirmó Google y no hace falta contraseña
+    const g = b.google ? await datosGoogle(c.env, b.google) : null;
+    if (b.google && !g) throw new HttpError(400, 'Los datos de Google vencieron. Vuelve a tocar «Llenar con Google».');
+    const partes = nombrePartes(b), nombre = partes.nombre, mail = g ? g.email : cast('email', 'email', b.email);
     if (!partes.primer_nombre || !partes.primer_apellido) throw new HttpError(400, 'Escribe al menos tu primer nombre y tu primer apellido');
     if (!nombre || nombre.length < 3) throw new HttpError(400, 'Escribe tu nombre completo');
     if (!mail) throw new HttpError(400, 'Escribe tu correo');
@@ -161,10 +172,10 @@ export function routes(r) {
     // Enlace personal: el correo no puede ser de otra persona del club (se revisa antes de crear nada)
     if (personal && user && await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND user_id = ? AND id <> ?', k.id, user.id, personal.id))
       throw new HttpError(409, 'Ese correo ya está enlazado a otra persona del club. Usa tu propio correo o pide ayuda a la junta.');
-    if (user?.password_hash) await checkPassword(c.env, user, mail, b.password, c.req);
-    else {
+    if (user?.password_hash && !g) await checkPassword(c.env, user, mail, b.password, c.req);
+    else if (!user?.password_hash) {
       if (!user) { user = { id: uuid() }; await d.run('INSERT INTO users (id, email, name) VALUES (?, ?, ?)', user.id, mail, nombre); }
-      await setPassword(c.env, user.id, b.password);
+      if (!g || b.password) await setPassword(c.env, user.id, b.password);
       await d.run(`UPDATE users SET name = COALESCE(name, ?), consent_at = COALESCE(consent_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')), consent_version = COALESCE(consent_version, ?),
         adult_confirmed_at = COALESCE(adult_confirmed_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE id = ?`, nombre, POLICY_VERSION, user.id);
     }
@@ -217,6 +228,12 @@ export function routes(r) {
         if (id) { await guardarNombre(c.env, id, partes); await traerDatos(c.env, id, previa); }
         await audit(cx, `${nombre} se registró con el enlace del club (nuevo aspirante)`, { modulo: 'socios', origen: 'registro' });
       }
+    }
+    if (g) {   // asocia la cuenta de Google y, si la ficha no tiene foto, pone la de Google
+      await datosGoogle(c.env, b.google, true);
+      await d.run(`INSERT INTO usuarios_proveedores (proveedor, sub, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(proveedor, sub) DO UPDATE SET user_id = excluded.user_id, email = excluded.email`, g.proveedor || 'google', g.sub, user.id, g.email, Date.now());
+      if (g.foto) await c.env.DB.prepare("UPDATE ro_socios SET foto_url = ? WHERE business_id = ? AND user_id = ? AND foto_key IS NULL AND (foto_url IS NULL OR foto_url = '')").bind(g.foto, k.id, user.id).run();
     }
     const res = await startSession(c, user.id);
     // Lo deja dentro de este club aunque tenga otros (el club o el distrito se cambian luego en «Entrar a»)
