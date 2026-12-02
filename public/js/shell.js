@@ -92,6 +92,7 @@
             ${me.businesses.length > 1 ? `<li><h6 class="dropdown-header">Entrar a</h6></li>${me.businesses.map((b) => `<li><button class="dropdown-item ${b.id === me.business.id ? 'active' : ''}" data-biz="${esc(b.id)}"><i class="bi ${b.distrito ? 'bi-diagram-3' : 'bi-people'} me-2"></i>${esc(b.etiqueta || b.name)}${b.distrito ? ' <span class="badge text-bg-light">Distrito</span>' : ''}</button></li>`).join('')}<li><hr class="dropdown-divider"></li>` : ''}
             ${canManage && me.modules.some((m) => m.id === 'marca') ? `<li><a class="dropdown-item" data-mod="marca" href="/staff/marca.html"><i class="bi bi-palette me-2"></i>Color y marca</a></li>` : ''}
             <li data-push-li hidden><button class="dropdown-item" data-push><i class="bi bi-bell me-2"></i><span>Activar notificaciones</span></button></li>
+            <li><button class="dropdown-item" data-google-asociar><i class="bi bi-google me-2"></i><span>Asociar mi cuenta de Google</span></button></li>
             <li><button class="dropdown-item" data-pass><i class="bi bi-key me-2"></i>Cambiar contraseña</button></li>
             <li><a class="dropdown-item" href="/privacidad" target="_blank" rel="noopener"><i class="bi bi-shield-check me-2"></i>Política de datos</a></li>
             <li><hr class="dropdown-divider"></li>
@@ -121,6 +122,7 @@
       };
       document.querySelector('[data-pass]').onclick = changePassword;
       iniciarNotifs();
+      iniciarGoogle();
       const kb = document.querySelector('[data-carnet]'); if (kb) kb.onclick = () => carnet();
       // El color y el modo ya no se eligen aquí: los maneja Marca → Color y letra (guarda para todo el equipo y este panel los toma por mensaje)
       document.querySelector('[data-logout]').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); location.replace('/'); };
@@ -260,6 +262,22 @@
       estadoPush();
     } else activarPush();
   }
+  // Ingreso con Google (vía Diwilo): asociar la cuenta de Google al usuario, para entrar con ella aunque su correo sea otro
+  async function iniciarGoogle() {
+    const b = document.querySelector('[data-google-asociar]'); if (!b) return;
+    let cuentas = [];
+    const pintar = () => { const g = cuentas.find((x) => x.proveedor === 'google'); b.querySelector('span').textContent = g ? `Google asociado${g.email ? ` (${g.email})` : ''}` : 'Asociar mi cuenta de Google'; b.querySelector('i').className = `bi bi-google me-2${g ? ' text-success' : ''}`; };
+    try { const d = await api('/api/auth/externo/cuentas'); cuentas = d.rows || []; if (!d.entrar) { b.closest('li').hidden = true; return; } pintar(); } catch (_) { b.closest('li').hidden = true; return; }
+    b.onclick = async () => {
+      const g = cuentas.find((x) => x.proveedor === 'google');
+      if (g) {
+        if (!(await window.App.confirm({ title: '¿Quitar Google?', text: 'Ya no podrás entrar con esa cuenta de Google; sigues entrando con tu correo y contraseña.', ok: 'Quitar' }))) return;
+        await api('/api/auth/externo/cuentas/google', { method: 'DELETE' }).catch(() => {}); cuentas = []; pintar(); window.App?.toast?.('Google quitado'); return;
+      }
+      try { const r = await api('/api/auth/externo/asociar', { method: 'POST', body: { proveedor: 'google' } }); location.href = r.url; } catch (e) { window.App?.toast?.(e.message, false); }
+    };
+  }
+
   function iniciarNotifs() {
     const pb = document.querySelector('[data-push]'); if (pb) pb.onclick = cambiarPush;
     const ml = document.querySelector('[data-leidas]');

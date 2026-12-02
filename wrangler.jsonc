@@ -33,7 +33,7 @@
 
   // Llave pública de Cloudflare Turnstile (el secret va aparte: npx wrangler secret put TURNSTILE_SECRET_KEY).
   // Esta es la de PRUEBA de Cloudflare (siempre pasa): cámbiala por la del widget de cdrotaract.diwilo.com.
-  "vars": { "TURNSTILE_SITE_KEY": "0x4AAAAAAFXxFD-ScxJkbMkF", "DISTRITO_DEFECTO": "4271", "CORREOS_ACTIVOS": "0", "VAPID_PUBLIC": "BKDl7VE6VYeWD2a-p1LG7T9SO0uH-HNYU-BZWOJwDDcybwDH2k_YWaFY4OlJBqJzSpAbXfU5VN5k1HDA895Jcts" },  // correos del club: "1" para prenderlos (requiere plan pago y el dominio activo)
+  "vars": { "TURNSTILE_SITE_KEY": "0x4AAAAAAFXxFD-ScxJkbMkF", "DISTRITO_DEFECTO": "4271", "CORREOS_ACTIVOS": "0", "DIWILO_APP": "rotaract", "VAPID_PUBLIC": "BKDl7VE6VYeWD2a-p1LG7T9SO0uH-HNYU-BZWOJwDDcybwDH2k_YWaFY4OlJBqJzSpAbXfU5VN5k1HDA895Jcts" },  // correos del club: "1" para prenderlos (requiere plan pago y el dominio activo)
 
   // Correos del club (Cloudflare Email Service): salen de clubes@rotary.diwilo.com, solo con plantillas del distrito (src/lib/correo.js).
   // El dominio de envío rotary.diwilo.com se activa en Email Service (npx wrangler email sending enable rotary.diwilo.com).
