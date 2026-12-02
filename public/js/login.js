@@ -155,14 +155,19 @@ if (window.top !== window.self) window.top.location.replace('/');
     }
     // Registro con Google: primero el botón; al volver de Google (#google=<pase>) llena nombre, correo y foto y no pide contraseña
     let google = null;
-    const gb = f.querySelector('[data-reg-google]'), go = f.querySelector('[data-reg-o]');
+    const gb = f.querySelector('[data-reg-google]'), go = f.querySelector('[data-reg-o]'), gm = f.querySelector('[data-reg-mano]');
+    const g3 = f.querySelector('[data-reg-google3]'), o3 = f.querySelector('[data-reg-o3]');
+    // Lo escrito a mano se guarda mientras va a Google y vuelve (para no perderlo)
+    const CLAVE = `dw_reg_${token || club}`, CAMPOS = ['primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido', 'documento', 'fecha_nacimiento', 'telefono'];
+    const guardarLoEscrito = () => { try { sessionStorage.setItem(CLAVE, JSON.stringify({ v: Object.fromEntries(CAMPOS.map((k) => [k, f[k].value])), usual, paso })); } catch (_) {} };
+    let guardado = null; try { guardado = JSON.parse(sessionStorage.getItem(CLAVE) || 'null'); } catch (_) {}
     const pg = new URLSearchParams(location.hash.slice(1)).get('google');
     if (pg) {
       history.replaceState(null, '', location.pathname);
       try {
         const g = await api(`/api/registro/google/${encodeURIComponent(pg)}`); google = pg;
         const n = String(g.nombres || '').trim().split(/\s+/), a = String(g.apellidos || '').trim().split(/\s+/);
-        if (!info.personal) { f.primer_nombre.value = n[0] || ''; f.segundo_nombre.value = n.slice(1).join(' '); f.primer_apellido.value = a[0] || ''; f.segundo_apellido.value = a.slice(1).join(' '); }
+        if (!info.personal && !guardado?.v?.primer_nombre) { f.primer_nombre.value = n[0] || ''; f.segundo_nombre.value = n.slice(1).join(' '); f.primer_apellido.value = a[0] || ''; f.segundo_apellido.value = a.slice(1).join(' '); }
         f.email.value = g.email; f.email.readOnly = true;
         f.password.hidden = true; f.confirm.hidden = true; f.password.required = false; f.confirm.required = false;
         const box = f.querySelector('[data-reg-gdatos]'); box.hidden = false;
@@ -171,7 +176,16 @@ if (window.top !== window.self) window.top.location.replace('/');
         f.querySelector('[data-yacuenta]').hidden = true;
       } catch (ex) { err.textContent = ex.message; }
     }
-    if (!google && cfg?.google) { gb.href = `${cfg.google}&registro=${encodeURIComponent(token || club)}`; gb.hidden = false; go.hidden = false; }
+    // Lo que ya había escrito a mano antes de ir a Google
+    if (guardado?.v) { for (const k of CAMPOS) if (guardado.v[k] && !(info.personal && k.includes('nombre') || info.personal && k.includes('apellido'))) f[k].value = guardado.v[k]; Object.assign(usual, guardado.usual || {}); }
+    const urlGoogle = cfg?.google ? `${cfg.google}&registro=${encodeURIComponent(token || club)}` : null;
+    // Sin Google todavía: primero elige «Continuar con Google» o «Llenar a mano»; en el paso de la cuenta vuelve a ofrecer Google
+    const eligiendo = !google && !!urlGoogle;
+    if (eligiendo) {
+      gb.href = urlGoogle; gb.hidden = false; go.hidden = false; gm.hidden = false;
+      g3.href = urlGoogle; g3.hidden = false; o3.hidden = false;
+      gb.onclick = guardarLoEscrito; g3.onclick = guardarLoEscrito;
+    }
     if (club) { f.querySelector('[data-yacuenta]').hidden = true; $('sub').textContent = [info.programa_nombre, info.distrito ? `Distrito ${info.distrito}` : '', info.zona ? `Zona ${info.zona}` : '', 'la junta aprobará tu solicitud'].filter(Boolean).join(' · '); }
     if (info.menores) f.querySelector('[data-adulto]').textContent = 'Soy mayor de edad o tengo la autorización de mi madre, padre o acudiente.';
     f.fecha_nacimiento.max = new Date().toISOString().slice(0, 10);
@@ -219,6 +233,7 @@ if (window.top !== window.self) window.top.location.replace('/');
           primer_nombre: f.primer_nombre.value, segundo_nombre: f.segundo_nombre.value, primer_apellido: f.primer_apellido.value, segundo_apellido: f.segundo_apellido.value,
           nombre_usual: usual.nombre, apellido_usual: usual.apellido, email: f.email.value, telefono: f.telefono.value, documento: f.documento.value,
           fecha_nacimiento: f.fecha_nacimiento.value, password: google ? '' : f.password.value, google: google || undefined, ficha, consent: true, adult: true, traslado, turnstile: tsToken('registro') } });
+        try { sessionStorage.removeItem(CLAVE); } catch (_) {}
         if (r.pendiente) {   // sin enlace personal: la junta aprueba
           f.querySelectorAll('.dl-pasos, [data-paso], [data-nav], [data-traslado], [data-coincide], [data-reg-google], [data-reg-o], [data-reg-gdatos]').forEach((x) => { x.hidden = true; });
           $('title').textContent = '¡Solicitud enviada!';
@@ -277,7 +292,14 @@ if (window.top !== window.self) window.top.location.replace('/');
       if (paso < 3) return ir(paso + 1);
       await enviar();
     };
-    ir(1);
+    const enEleccion = (on) => {
+      f.querySelectorAll('.dl-pasos, [data-nav]').forEach((x) => { x.hidden = on; });
+      if (on) f.querySelectorAll('[data-paso]').forEach((x) => { x.hidden = true; });
+      [gb, go, gm].forEach((x) => { x.hidden = !on; });
+    };
+    gm.onclick = () => { enEleccion(false); ir(1); };
+    if (eligiendo && !guardado) enEleccion(true);
+    else { [gb, go, gm].forEach((x) => { x.hidden = true; }); ir(guardado?.paso ? Math.min(3, guardado.paso) : 1); }
   }
 
   $('invite').onsubmit = (e) => e.preventDefault(); // nunca se envía solo
