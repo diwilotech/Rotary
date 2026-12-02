@@ -77,6 +77,7 @@ body.dw { background: var(--dw-fondo); font-family: Inter, system-ui, -apple-sys
 .dw-iconbtn { width: 38px; height: 38px; border-radius: 10px; border: 0; background: transparent; color: inherit; display: grid; place-items: center; position: relative; font-size: 1.15rem; }
 .dw-iconbtn:hover, .dw-iconbtn[aria-expanded="true"] { background: var(--dw-activo-bg); color: var(--dw-activo-texto); }
 .dw-dot { position: absolute; top: 7px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--bs-danger); }
+.dw-dot--n { width: auto; min-width: 16px; height: 16px; top: 3px; right: 3px; padding: 0 4px; font-size: .65rem; line-height: 16px; color: #fff; font-weight: 700; text-align: center; border-radius: 8px; }
 .dw-user { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: inherit; padding: 4px 6px 4px 4px; border-radius: 999px; }
 .dw-user:hover { background: var(--dw-activo-bg); }
 .dw-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--dw-activo-bg); color: var(--dw-activo-texto); display: grid; place-items: center; font-weight: 700; font-size: .85rem; }

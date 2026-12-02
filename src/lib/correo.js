@@ -7,6 +7,7 @@
 // Sin binding no se envía nada: queda como «sin_servicio».
 import { one, all } from './crud.js';
 import { distritoDe } from './rotaract.js';
+import { notificarUsuarios, usuariosDeSocios } from './push.js';
 
 export const REMITENTE = 'clubes@rotary.diwilo.com';
 export const LIMITE_DIA = 400;
@@ -135,7 +136,29 @@ export async function enviar(c, clave, destino, datos = {}, { forzar = false } =
 }
 
 // En segundo plano (avisos automáticos): no demora la respuesta y nunca la rompe
+// Lo mismo que el correo, como notificación de la app (campana + push): título corto y la página donde se ve
+const AVISOS = {
+  reunion_nueva: (v) => ({ titulo: `${v.reunion} · ${v.fecha}`, cuerpo: `${v.hora} · ${v.lugar}. Confirma tu asistencia.`, url: '/staff/reuniones.html' }),
+  reunion_cancelada: (v) => ({ titulo: `Se canceló ${v.reunion}`, cuerpo: `Era el ${v.fecha}.`, url: '/staff/reuniones.html' }),
+  pago_recibido: (v) => ({ titulo: `Recibimos tu pago de ${v.valor}`, cuerpo: `Del ${v.fecha}. ¡Gracias!`, url: '/staff/lotuyo.html' }),
+  cuota_recordatorio: (v) => ({ titulo: `Tienes ${v.saldo} pendiente en cuotas`, cuerpo: 'Si ya pagaste, sube el comprobante.', url: '/staff/lotuyo.html' }),
+  proyecto_nuevo: (v) => ({ titulo: `Proyecto nuevo: ${v.proyecto}`, cuerpo: 'Entra para ver cómo puedes ayudar.', url: '/staff/impacto.html' }),
+  tarea_asignada: (v) => ({ titulo: `Te asignaron: ${v.tarea}`, cuerpo: v.fecha ? `Fecha límite: ${v.fecha}` : '', url: '/staff/tareas.html' }),
+};
+async function notificarAviso(c, clave, destino, datos) {
+  const f = AVISOS[clave];
+  if (!f || typeof datos === 'function') return;
+  const yo = c.session?.user_id;
+  const users = (await usuariosDeSocios(c.env, c.businessId, destino)).filter((u) => u !== yo);   // a quien lo hizo no le llega
+  const club = (await one(c.env, 'SELECT name FROM businesses WHERE id = ?', c.businessId))?.name || '';
+  const n = f(datos);
+  await notificarUsuarios(c.env, c.businessId, users, { tipo: clave, titulo: n.titulo, cuerpo: [club, n.cuerpo].filter(Boolean).join(' · '), url: n.url });
+}
+
 export function avisar(c, clave, destino, datos) {
-  const p = enviar(c, clave, destino, datos).catch((e) => console.error('correo', clave, e?.message));
+  const p = Promise.all([
+    enviar(c, clave, destino, datos).catch((e) => console.error('correo', clave, e?.message)),
+    notificarAviso(c, clave, destino, datos).catch((e) => console.error('notificar', clave, e?.message)),
+  ]);
   if (c.ctx?.waitUntil) c.ctx.waitUntil(p); else return p;
 }

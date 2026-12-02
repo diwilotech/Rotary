@@ -64,6 +64,8 @@ Partió de CD Academia (misma base: shell, login, panel con marco, contrato con 
 - Cargos con descripción (`DESC_CARGOS`, `ro_club_config.cargos_info`; `cargosDe` → `descripciones`, se ve en la ficha del socio) y orden del día con `quien` (quién lo dirige) y `detalle` (qué se hace), visibles al preparar y llevar la reunión.
 - Distrito → Clubes: filtro por programa y semáforo de avance por club (`avance` 0-100 + `falta`: activación, cuotas, cuota distrital, asistencia 90 días, proyectos en curso).
 
+- **Notificaciones** (migración 0044, `src/lib/push.js` + `src/api/notificaciones.js`): por PERSONA (`ro_notificaciones.user_id`), la campana muestra las de todos sus clubes («Pendientes del club» = alertas del Inicio abajo); abrir = `GET /api/notificaciones/:id/abrir` (marca leída, cambia la sesión al club y va a `/<slug>?go=`). `avisar()` de correo.js también notifica (`AVISOS`: reuniones, tareas, pagos, cuotas, proyectos; a quien lo hizo no le llega), aunque los correos estén apagados. Web Push propio (VAPID + aes128gcm con WebCrypto): `VAPID_PUBLIC` (var) + secreto `VAPID_PRIVATE`; dispositivos en `ro_push_subs` (404/410 se borran). Menú de la persona → «Activar notificaciones» y botón en la campana; en iPhone solo con la app instalada. `sw.js` muestra el push y al tocar abre la URL.
+
 ## Comandos
 - `npm run db:migrate:local && npm test` → "Todo bien". Las pruebas levantan Diwilo Modulos con `scripts/modulos-local/wrangler.jsonc` (sin IA ni correo, no pide credenciales).
 

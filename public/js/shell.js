@@ -79,8 +79,9 @@
         <span class="dw-top__spacer"></span>
         ${DIST ? '' : '<button class="dw-iconbtn" data-carnet aria-label="Mi carnet" title="Mi carnet"><i class="bi bi-person-vcard"></i></button>'}
         <div class="dropdown">
-          <button class="dw-iconbtn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Notificaciones"><i class="bi bi-bell"></i><span class="dw-dot" data-bell-dot ${me.business.readOnly ? '' : 'hidden'}></span></button>
-          <div class="dropdown-menu dropdown-menu-end p-0" style="width:300px"><div class="px-3 py-2 fw-semibold border-bottom">Notificaciones</div>
+          <button class="dw-iconbtn" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Notificaciones"><i class="bi bi-bell"></i><span class="dw-dot" data-bell-dot ${me.business.readOnly ? '' : 'hidden'}></span></button>
+          <div class="dropdown-menu dropdown-menu-end p-0" style="width:min(340px,92vw)"><div class="px-3 py-2 fw-semibold border-bottom d-flex align-items-center gap-2"><span class="flex-grow-1">Notificaciones</span><button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-leidas hidden>Marcar leídas</button></div>
+            <div data-push-cta></div>
             ${me.business.readOnly ? `<div class="px-3 py-2 small"><i class="bi bi-lock-fill text-danger me-1"></i>La suscripción venció: la app quedó en solo lectura. Escríbele a Diwilo para reactivarla.</div>` : ''}<div data-notifs><div class="px-3 py-3 small text-body-secondary text-center">No tienes notificaciones.</div></div></div>
         </div>
         <div class="dropdown">
@@ -90,6 +91,7 @@
             <li><hr class="dropdown-divider"></li>
             ${me.businesses.length > 1 ? `<li><h6 class="dropdown-header">Entrar a</h6></li>${me.businesses.map((b) => `<li><button class="dropdown-item ${b.id === me.business.id ? 'active' : ''}" data-biz="${esc(b.id)}"><i class="bi ${b.distrito ? 'bi-diagram-3' : 'bi-people'} me-2"></i>${esc(b.etiqueta || b.name)}${b.distrito ? ' <span class="badge text-bg-light">Distrito</span>' : ''}</button></li>`).join('')}<li><hr class="dropdown-divider"></li>` : ''}
             ${canManage && me.modules.some((m) => m.id === 'marca') ? `<li><a class="dropdown-item" data-mod="marca" href="/staff/marca.html"><i class="bi bi-palette me-2"></i>Color y marca</a></li>` : ''}
+            <li data-push-li hidden><button class="dropdown-item" data-push><i class="bi bi-bell me-2"></i><span>Activar notificaciones</span></button></li>
             <li><button class="dropdown-item" data-pass><i class="bi bi-key me-2"></i>Cambiar contraseña</button></li>
             <li><a class="dropdown-item" href="/privacidad" target="_blank" rel="noopener"><i class="bi bi-shield-check me-2"></i>Política de datos</a></li>
             <li><hr class="dropdown-divider"></li>
@@ -118,6 +120,7 @@
         try { localStorage.setItem('dw_mini', document.body.classList.contains('dw-mini') ? '1' : '0'); } catch (_) {}
       };
       document.querySelector('[data-pass]').onclick = changePassword;
+      iniciarNotifs();
       const kb = document.querySelector('[data-carnet]'); if (kb) kb.onclick = () => carnet();
       // El color y el modo ya no se eligen aquí: los maneja Marca → Color y letra (guarda para todo el equipo y este panel los toma por mensaje)
       document.querySelector('[data-logout]').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); location.replace('/'); };
@@ -193,12 +196,77 @@
     setTimeout(cerrar, Math.max(500, 1200 - (Date.now() - t0)));
   }
 
-  // Campana: avisos de las pantallas (alertas del Dashboard) además del aviso de suscripción vencida
-  function setNotifs(list) {
+  // Campana: notificaciones de la persona (de todos sus clubes, /api/notificaciones) + alertas de las pantallas (Dashboard)
+  let ALERTAS = [], NOTIFS = [], SIN_LEER = 0, VAPID = null;
+  const hace = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'ahora' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : new Date(t).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }); };
+  function pintarCampana() {
     const box = document.querySelector('[data-notifs]'); if (!box) return;
-    box.innerHTML = list.length ? list.map((n) => `<a class="dropdown-item d-flex gap-2 align-items-start py-2 text-wrap" ${n.ruta ? `data-go="${esc(n.ruta)}"` : ''} href="${esc(n.ruta || '#')}"><i class="bi ${esc(n.icono || 'bi-bell')} text-primary mt-1"></i><span class="small">${esc(n.texto)}</span></a>`).join('')
+    const ns = NOTIFS.map((n) => `<a class="dropdown-item d-flex gap-2 align-items-start py-2 text-wrap ${n.leida ? '' : 'bg-body-tertiary'}" href="/api/notificaciones/${Number(n.id)}/abrir" target="_top">
+        <i class="bi ${n.leida ? 'bi-bell' : 'bi-bell-fill'} text-primary mt-1"></i><span class="small flex-grow-1"><span class="${n.leida ? '' : 'fw-semibold'}">${esc(n.titulo)}</span>${n.cuerpo ? `<span class="d-block text-body-secondary">${esc(n.cuerpo)}</span>` : ''}
+        <span class="d-block text-body-secondary" style="font-size:.75rem">${hace(n.created_at)}${n.otro_club && n.club ? ` · <i class="bi bi-arrow-left-right"></i> ${esc(n.club)}` : ''}</span></span></a>`).join('');
+    const al = ALERTAS.map((n) => `<a class="dropdown-item d-flex gap-2 align-items-start py-2 text-wrap" ${n.ruta ? `data-go="${esc(n.ruta)}"` : ''} href="${esc(n.ruta || '#')}"><i class="bi ${esc(n.icono || 'bi-exclamation-circle')} text-warning mt-1"></i><span class="small">${esc(n.texto)}</span></a>`).join('');
+    box.innerHTML = ns || al ? `<div style="max-height:60vh;overflow:auto">${ns}${al ? `${ns ? '<div class="px-3 pt-2 pb-1 small fw-semibold text-body-secondary border-top">Pendientes del club</div>' : ''}${al}` : ''}</div>`
       : '<div class="px-3 py-3 small text-body-secondary text-center">No tienes notificaciones.</div>';
-    const dot = document.querySelector('[data-bell-dot]'); if (dot) dot.hidden = !list.length && !DW.me?.business?.readOnly;
+    const dot = document.querySelector('[data-bell-dot]'); if (dot) { dot.hidden = !SIN_LEER && !ALERTAS.length && !DW.me?.business?.readOnly; dot.textContent = SIN_LEER ? (SIN_LEER > 9 ? '9+' : SIN_LEER) : ''; dot.classList.toggle('dw-dot--n', !!SIN_LEER); }
+    const ml = document.querySelector('[data-leidas]'); if (ml) ml.hidden = !SIN_LEER;
+  }
+  function setNotifs(list) { ALERTAS = list; pintarCampana(); }
+  async function cargarNotifs() {
+    try { const d = await api('/api/notificaciones'); NOTIFS = d.rows || []; SIN_LEER = d.sin_leer || 0; VAPID = d.push; pintarCampana(); estadoPush(); } catch (_) {}
+  }
+
+  // Avisos en este dispositivo (Web Push). En iPhone solo funciona con la app instalada (Agregar a pantalla de inicio).
+  const pushSoportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const esIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+  async function miSuscripcion() { try { const reg = await navigator.serviceWorker.ready; return await reg.pushManager.getSubscription(); } catch (_) { return null; } }
+  async function estadoPush() {
+    const li = document.querySelector('[data-push-li]'), cta = document.querySelector('[data-push-cta]');
+    if (!li || !cta) return;
+    if (!VAPID) { li.hidden = true; cta.innerHTML = ''; return; }
+    if (!pushSoportado()) {
+      li.hidden = true;
+      cta.innerHTML = esIOS() && !instalada() ? '<div class="px-3 py-2 small border-bottom text-body-secondary"><i class="bi bi-phone me-1"></i>Para recibir avisos en el iPhone, instala la app: Compartir → «Agregar a pantalla de inicio».</div>' : '';
+      return;
+    }
+    const sub = await miSuscripcion(), on = !!sub && Notification.permission === 'granted';
+    li.hidden = false;
+    const b = li.querySelector('[data-push]');
+    b.querySelector('span').textContent = on ? 'Notificaciones activadas' : 'Activar notificaciones';
+    b.querySelector('i').className = `bi ${on ? 'bi-bell-fill text-success' : 'bi-bell'} me-2`;
+    b.title = on ? 'Toca para dejar de recibir avisos en este dispositivo' : '';
+    cta.innerHTML = on ? '' : Notification.permission === 'denied'
+      ? '<div class="px-3 py-2 small border-bottom text-body-secondary"><i class="bi bi-bell-slash me-1"></i>Bloqueaste los avisos. Actívalos en los permisos del navegador para este sitio.</div>'
+      : '<div class="px-3 py-2 border-bottom"><button type="button" class="btn btn-sm btn-primary w-100" data-push-on><i class="bi bi-bell me-1"></i>Activar avisos en este dispositivo</button><div class="small text-body-secondary mt-1">Reuniones, tareas, pagos, proyectos e invitaciones a juegos.</div></div>';
+    const x = cta.querySelector('[data-push-on]'); if (x) x.onclick = activarPush;
+  }
+  async function activarPush() {
+    try {
+      if (await Notification.requestPermission() !== 'granted') { estadoPush(); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const key = Uint8Array.from(atob(VAPID.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((VAPID.length + 3) % 4)), (ch) => ch.charCodeAt(0));
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      await api('/api/notificaciones/push', { method: 'POST', body: { subscription: sub.toJSON() } });
+      window.App?.toast?.('Listo: te llegarán los avisos de tu club');
+    } catch (e) { window.App?.toast?.(e.message || 'No se pudieron activar los avisos', false); }
+    estadoPush();
+  }
+  async function cambiarPush() {
+    const sub = await miSuscripcion();
+    if (sub && Notification.permission === 'granted') {
+      await api('/api/notificaciones/push/quitar', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});
+      await sub.unsubscribe().catch(() => {});
+      window.App?.toast?.('Ya no te llegarán avisos en este dispositivo');
+      estadoPush();
+    } else activarPush();
+  }
+  function iniciarNotifs() {
+    const pb = document.querySelector('[data-push]'); if (pb) pb.onclick = cambiarPush;
+    const ml = document.querySelector('[data-leidas]');
+    if (ml) ml.onclick = async () => { await api('/api/notificaciones/leidas', { method: 'POST' }).catch(() => {}); NOTIFS = NOTIFS.map((n) => ({ ...n, leida: true })); SIN_LEER = 0; pintarCampana(); };
+    cargarNotifs();
+    setInterval(() => { if (document.visibilityState === 'visible') cargarNotifs(); }, 60000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cargarNotifs(); });
   }
 
   function iniciarPanel() {
