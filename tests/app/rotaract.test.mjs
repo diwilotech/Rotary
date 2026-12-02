@@ -31,6 +31,13 @@ export default async function ({ check, newBusiness, newMember }) {
   check('Socios: activación con fecha futura se rechaza', (await A.app(`/api/socios/socios/${sec.data.id}/activar`, { method: 'POST', body: { fecha: '2999-01-01' } })).status === 400);
   check('Socios: B no ve ni activa los socios de A', (await B.app('/api/socios/socios')).data.rows.length === 0 && (await B.app(`/api/socios/socios/${ana.data.id}/activar`, { method: 'POST', body: {} })).status === 404);
 
+  // Dos cargos: el segundo cargo se suma (cuenta para la junta) y no puede repetir el primero
+  const dc1 = await A.app(`/api/socios/socios/${sec.data.id}`, { method: 'PATCH', body: { cargo2: 'Director/a de Proyectos' } });
+  const dcR = (await A.app('/api/socios/socios')).data.rows.find((x) => x.id === sec.data.id);
+  const dcMal = await A.app(`/api/socios/socios/${sec.data.id}`, { method: 'PATCH', body: { cargo2: 'Secretario/a del club' } });
+  const dcInv = await A.app(`/api/socios/socios/${sec.data.id}`, { method: 'PATCH', body: { cargo2: 'Cargo inventado' } });
+  check('Cargos: un socio puede tener dos cargos (se ven los dos); repetido o fuera de la lista no (400)', dc1.status === 200 && dcR?.cargos === 'Secretario/a del club y Director/a de Proyectos' && dcR.junta && dcMal.status === 400 && dcInv.status === 400, JSON.stringify([dc1.status, dcR?.cargos, dcMal.status, dcInv.status]));
+
   const staff = await newMember(A.id, 'staff');
   check('Socios: el personal no crea socios (403)', (await staff.app('/api/socios/socios', { method: 'POST', body: { nombre: 'X' } })).status === 403);
   check('Socios: el personal no ve datos privados', !('email' in (await staff.app('/api/socios/socios')).data.rows.find((x) => x.id === ana.data.id)));
@@ -705,4 +712,5 @@ export default async function ({ check, newBusiness, newMember }) {
     && (await C.app('/api/notificaciones')).data.rows.find((n) => n.id === nJ.id)?.leida, JSON.stringify([entraC.status, ab.status, vC.sala]));
   check('Juegos entre clubes: B no ve la sala de A (404) y C no la cierra (403)', (await B.app(`/api/juegos/salas/${si.sala.id}`)).status === 404 && (await C.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} })).status === 403);
   await A.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} });
+
 }

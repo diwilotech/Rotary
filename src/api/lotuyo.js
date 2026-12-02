@@ -9,7 +9,7 @@
 import { json, readJson, HttpError } from '../lib/http.js';
 import { all, one, today, cast } from '../lib/crud.js';
 import { activeModuleIds } from '../lib/modules.js';
-import { socioDeSesion, socioDeSesionOError, cartera, cargoOrden, certificadoHtml, certificadoEspecialHtml, logoOficial, anioRotario, anioRotarioDe } from '../lib/rotaract.js';
+import { socioDeSesion, socioDeSesionOError, cartera, cargoOrden, ordenSocio, cargosTexto, certificadoHtml, certificadoEspecialHtml, logoOficial, anioRotario, anioRotarioDe } from '../lib/rotaract.js';
 import { subirFoto, subirFirma, quitarFirma } from './socios.js';
 import { nuevoPago, subirComprobante, servirComprobante, pagosDe } from './cuotas.js';
 
@@ -19,8 +19,8 @@ async function carnet(c, s) {
   const biz = await one(c.env, 'SELECT name FROM businesses WHERE id = ?', c.businessId);
   const st = await one(c.env, 'SELECT logo_key FROM business_settings WHERE business_id = ?', c.businessId);
   return { id: s.id, nombre: s.nombre, email: s.email, telefono: s.telefono, profesion: s.profesion, instagram: s.instagram, fecha_nacimiento: s.fecha_nacimiento,
-    cargo: cargoOrden(s.cargo) < 99 ? s.cargo : null, tipo: TIPO[s.tipo_membresia] || s.tipo_membresia, estado: s.estado, fecha_ingreso: s.fecha_ingreso,
-    activado_at: s.activado_at, junta: cargoOrden(s.cargo) < 99, tiene_firma: !!s.firma_key, fecha_ingreso: s.fecha_ingreso, myrotary_id: s.myrotary_id, myrotary_at: s.myrotary_at, codigo: s.activacion_codigo || null, foto: s.foto_key || s.foto_url ? `/api/socios/foto/${s.id}?v=${s.updated_at || 0}` : null,
+    cargo: ordenSocio(s) < 99 ? cargosTexto(s) : null, tipo: TIPO[s.tipo_membresia] || s.tipo_membresia, estado: s.estado, fecha_ingreso: s.fecha_ingreso,
+    activado_at: s.activado_at, junta: ordenSocio(s) < 99, tiene_firma: !!s.firma_key, fecha_ingreso: s.fecha_ingreso, myrotary_id: s.myrotary_id, myrotary_at: s.myrotary_at, codigo: s.activacion_codigo || null, foto: s.foto_key || s.foto_url ? `/api/socios/foto/${s.id}?v=${s.updated_at || 0}` : null,
     club: biz?.name || '', logo: st?.logo_key ? '/api/settings/logo' : null, logo_oficial: await logoOficial(c, biz?.name || 'Club') };
 }
 

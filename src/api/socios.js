@@ -13,7 +13,7 @@ import { createInvite, invitePath } from '../lib/auth.js';
 import { db, uuid } from '../lib/db.js';
 import { audit } from '../lib/audit.js';
 import { guardarArchivo, borrarArchivo, servirArchivo } from '../lib/archivos.js';
-import { cargoOrden, cartera, certificadoHtml, certificadoEspecialHtml, certificadoClubHtml, socioDeSesion, anioRotarioDe, PROGRAMAS, programa, cargosDe } from '../lib/rotaract.js';
+import { cargoOrden, ordenSocio, cargosTexto, cartera, certificadoHtml, certificadoEspecialHtml, certificadoClubHtml, socioDeSesion, anioRotarioDe, PROGRAMAS, programa, cargosDe } from '../lib/rotaract.js';
 
 const MOD = 'socios';
 export const TIPOS = ['socio', 'socio_externo', 'voluntario_invitado', 'aspirante', 'honorario'];
@@ -23,7 +23,7 @@ const manager = (c) => ['owner', 'admin'].includes(c.role);
 
 const fotoDe = (s) => (s.foto_key || s.foto_url ? `/api/socios/foto/${s.id}` : null);
 export const publico = (c, s) => {
-  const out = { ...s, foto: fotoDe(s), orden_cargo: cargoOrden(s.cargo), junta: cargoOrden(s.cargo) < 99, activado: !!s.activado_at, en_myrotary: !!(s.myrotary_at || s.myrotary_id || s.myrotary_url), tiene_firma: !!s.firma_key };
+  const out = { ...s, foto: fotoDe(s), orden_cargo: ordenSocio(s), junta: ordenSocio(s) < 99, cargos: cargosTexto(s), activado: !!s.activado_at, en_myrotary: !!(s.myrotary_at || s.myrotary_id || s.myrotary_url), tiene_firma: !!s.firma_key };
   delete out.foto_key; delete out.firma_key; delete out.origen_id; delete out.invita_hash; delete out.correo_token;
   if (!manager(c) && s.user_id !== c.session?.user_id) for (const k of PRIVADOS) delete out[k];
   return out;
@@ -34,8 +34,8 @@ export const publico = (c, s) => {
 // Devuelve cuántos agregó o subió y quiénes de la junta no tienen correo.
 export async function juntaAlEquipo(c, soloId = null) {
   if (c.readOnly) return { agregados: 0, sin_correo: [] };
-  const junta = (await all(c.env, `SELECT id, nombre, email, user_id, cargo FROM ro_socios WHERE business_id = ? AND estado = 'activo' AND COALESCE(cargo, '') <> '' ${soloId ? 'AND id = ?' : ''}`, c.businessId, ...(soloId ? [soloId] : [])))
-    .filter((s) => cargoOrden(s.cargo) < 99);
+  const junta = (await all(c.env, `SELECT id, nombre, email, user_id, cargo, cargo2 FROM ro_socios WHERE business_id = ? AND estado = 'activo' AND (COALESCE(cargo, '') <> '' OR COALESCE(cargo2, '') <> '') ${soloId ? 'AND id = ?' : ''}`, c.businessId, ...(soloId ? [soloId] : [])))
+    .filter((s) => ordenSocio(s) < 99);
   let agregados = 0;
   const sinCorreo = [];
   for (const s of junta) {
@@ -67,13 +67,20 @@ export const ENTITIES = {
   socios: { table: 'ro_socios', label: 'el socio', title: 'nombre', search: ['nombre', 'email', 'cargo', 'profesion'], crear: 'manager',
     order: "CASE estado WHEN 'activo' THEN 0 WHEN 'aspirante' THEN 1 WHEN 'inactivo' THEN 2 ELSE 3 END, nombre",
     fields: { nombre: 'text!', email: 'email', telefono: 'text', documento: 'text', fecha_nacimiento: 'date', profesion: 'text', instagram: 'text',
-      fecha_ingreso: 'date', activado_at: 'date', myrotary_id: 'text', myrotary_url: 'text', myrotary_at: 'date', tipo_membresia: TIPOS, estado: ESTADOS, cargo: 'text', cargo_desde: 'date', paga_cuota: 'bool+', notas: 'long' },
+      fecha_ingreso: 'date', activado_at: 'date', myrotary_id: 'text', myrotary_url: 'text', myrotary_at: 'date', tipo_membresia: TIPOS, estado: ESTADOS, cargo: 'text', cargo2: 'text', cargo_desde: 'date', paga_cuota: 'bool+', notas: 'long' },
     async beforeCreate(c, row) {
       if (row.email && await one(c.env, 'SELECT 1 FROM ro_socios WHERE business_id = ? AND lower(email) = ?', c.businessId, row.email)) throw new HttpError(409, 'Ya hay un socio con ese correo');
-      await cargoValido(c, row.cargo);
+      await cargoValido(c, row.cargo); await cargoValido(c, row.cargo2);
+      if (row.cargo2 && row.cargo2 === row.cargo) throw new HttpError(400, 'El segundo cargo debe ser distinto del primero');
       if (row.cargo && !row.cargo_desde) row.cargo_desde = today();
     },
-    async beforeUpdate(c, row, before) { if ('cargo' in row && row.cargo !== before.cargo) { await cargoValido(c, row.cargo); row.cargo_desde = row.cargo ? today() : null; } },
+    async beforeUpdate(c, row, before) {
+      if ('cargo' in row && row.cargo !== before.cargo) { await cargoValido(c, row.cargo); row.cargo_desde = row.cargo ? today() : null; }
+      if ('cargo2' in row && row.cargo2 !== before.cargo2) await cargoValido(c, row.cargo2);
+      const c1 = 'cargo' in row ? row.cargo : before.cargo, c2 = 'cargo2' in row ? row.cargo2 : before.cargo2;
+      if (c2 && c1 === c2) throw new HttpError(400, 'El segundo cargo debe ser distinto del primero');
+      if (c2 && !c1) { row.cargo = c2; row.cargo2 = null; }   // si solo queda uno, va como el principal
+    },
     afterCreate: (c, id) => juntaAlEquipo(c, id),
     afterUpdate: (c, id) => juntaAlEquipo(c, id),
     async beforeDelete(c, before) {
@@ -140,7 +147,7 @@ export function routes(r) {
     const tipo = ['junta', 'reconocimiento'].includes(b.tipo) ? b.tipo : null;
     if (!tipo) throw new HttpError(400, 'Tipo de certificado no válido');
     const fecha = cast('fecha', 'date', b.fecha || today()), anio = Number(b.anio) || anioRotarioDe(fecha);
-    const cargo = tipo === 'junta' ? (cast('cargo', 'text', b.cargo) || s.cargo) : null;
+    const cargo = tipo === 'junta' ? (cast('cargo', 'text', b.cargo) || cargosTexto(s) || s.cargo) : null;
     if (tipo === 'junta' && !cargo) throw new HttpError(400, 'Indica el cargo que tuvo en la junta');
     const titulo = tipo === 'reconocimiento' ? cast('titulo', 'text', b.titulo) : null;
     if (tipo === 'reconocimiento' && !titulo) throw new HttpError(400, 'Escribe el título del reconocimiento');
@@ -176,7 +183,7 @@ export function routes(r) {
   // Toda la junta actual de una vez (certificado de servicio del año rotario)
   r.post('/api/socios/certificados/junta', `manager:${MOD}`, async (c) => {
     const b = await readJson(c.req), anio = Number(b.anio) || anioRotarioDe(today());
-    const junta = (await all(c.env, "SELECT * FROM ro_socios WHERE business_id = ? AND estado = 'activo' AND COALESCE(cargo, '') <> ''", c.businessId)).filter((s) => cargoOrden(s.cargo) < 99);
+    const junta = (await all(c.env, "SELECT * FROM ro_socios WHERE business_id = ? AND estado = 'activo' AND (COALESCE(cargo, '') <> '' OR COALESCE(cargo2, '') <> '')", c.businessId)).filter((s) => ordenSocio(s) < 99);
     let n = 0;
     for (const s of junta) { if (await one(c.env, "SELECT 1 FROM ro_certificados WHERE business_id = ? AND socio_id = ? AND tipo = 'junta' AND anio = ?", c.businessId, s.id, anio)) continue; await nuevoCert(c, s, { tipo: 'junta', anio, fecha: b.fecha }); n++; }
     return json({ creados: n, junta: junta.length });
@@ -248,7 +255,7 @@ export async function subirFoto(c, s) {
 
 // Firma (imagen PNG/JPG, máx. 1 MB) de un socio de la junta para los certificados
 export async function subirFirma(c, s) {
-  if (cargoOrden(s.cargo) >= 99) throw new HttpError(400, 'Solo la junta firma los certificados');
+  if (ordenSocio(s) >= 99) throw new HttpError(400, 'Solo la junta firma los certificados');
   const f = await guardarArchivo(c, 'firmas', { max: 1024 * 1024 });
   if (!f.mime.startsWith('image/')) { await borrarArchivo(c.env, f.key); throw new HttpError(400, 'La firma debe ser una imagen'); }
   await c.env.DB.prepare('UPDATE ro_socios SET firma_key = ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(f.key, Date.now(), s.id, c.businessId).run();

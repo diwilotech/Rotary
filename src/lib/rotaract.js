@@ -24,6 +24,9 @@ export function cargoOrden(cargo) {
   return 7;
 }
 export const esJunta = (cargo) => cargoOrden(cargo) < 99;
+// Con dos cargos (cargo y cargo2) cuenta el más alto; el texto los une
+export const ordenSocio = (s) => Math.min(cargoOrden(s?.cargo), cargoOrden(s?.cargo2));
+export const cargosTexto = (s) => [s?.cargo, s?.cargo2].filter((x) => x && !/^soci[oa]$/i.test(x)).join(' y ');
 
 // Ficha de socio de quien tiene la sesión (por usuario; si no está enlazada, por correo y la enlaza).
 export async function socioDeSesion(c) {
@@ -439,8 +442,8 @@ h1{margin:9mm 0 0;font:700 25pt 'Open Sans',sans-serif;color:var(--gris);letter-
 }
 // Firmas del club: Presidencia y Secretaría (con su firma si la subieron), con la fecha del certificado
 async function firmasJunta(c, fecha) {
-  const junta = await all(c.env, "SELECT id, nombre, cargo, firma_key FROM ro_socios WHERE business_id = ? AND estado = 'activo' AND cargo IS NOT NULL", c.businessId);
-  const pres = junta.find((j) => cargoOrden(j.cargo) === 1), sec = junta.find((j) => /secretari/.test(String(j.cargo).toLowerCase()));
+  const junta = await all(c.env, "SELECT id, nombre, cargo, cargo2, firma_key FROM ro_socios WHERE business_id = ? AND estado = 'activo' AND (cargo IS NOT NULL OR cargo2 IS NOT NULL)", c.businessId);
+  const pres = junta.find((j) => ordenSocio(j) === 1), sec = junta.find((j) => /secretari/.test(`${j.cargo || ''} ${j.cargo2 || ''}`.toLowerCase()));
   // c.ajeno: se ve desde otro negocio («Lo tuyo» de otro club): la imagen de la firma solo se sirve en su propio negocio
   const f = (j, rol) => ({ nombre: j?.nombre || '', rol, fecha, img: j?.firma_key && !c.ajeno ? `/api/socios/firma/${j.id}` : null });
   return [f(pres, 'Presidencia del club'), f(sec, 'Secretaría del club')];

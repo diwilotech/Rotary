@@ -56,6 +56,7 @@ DW.ready.then(async (me) => {
 
   const campos = (s) => [{ k: 'nombre', label: 'Nombre completo', type: 'text', required: true, full: true },
     { k: 'cargo', label: 'Cargo en la junta (lista del distrito)', type: 'select', options: [['', 'Sin cargo (socio)'], ...[...new Set([...CARGOS, ...(s?.cargo ? [s.cargo] : [])])].map((x) => [x, x])] },
+    { k: 'cargo2', label: 'Segundo cargo (si tiene dos)', type: 'select', options: [['', 'Ninguno'], ...[...new Set([...CARGOS, ...(s?.cargo2 ? [s.cargo2] : [])])].map((x) => [x, x])] },
     { k: 'tipo_membresia', label: 'Tipo de membresía', type: 'select', options: Object.entries(RO_.TIPO) }, { k: 'estado', label: 'Estado', type: 'select', options: Object.entries(RO_.ESTADO).map(([k, [, l]]) => [k, l]) },
     { k: 'email', label: 'Correo', type: 'email' }, { k: 'telefono', label: 'Celular', type: 'text' }, { k: 'documento', label: 'Documento', type: 'text' }, { k: 'fecha_nacimiento', label: 'Fecha de nacimiento', type: 'date' },
     { k: 'fecha_ingreso', label: '1 · Ingreso al club', type: 'date' }, { k: 'activado_at', label: '2 · Activación en el club', type: 'date', hint: 'con certificado' },
@@ -109,7 +110,7 @@ DW.ready.then(async (me) => {
     el.querySelector('.modal-content').innerHTML = `<div class="modal-header border-0 pb-0"><button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
       <div class="modal-body pt-0">
         <div class="d-flex gap-3 align-items-center mb-3">${RO_.avatar(s, 84)}<div class="min-w-0"><h2 class="h4 mb-1">${esc(s.nombre)}</h2>
-          ${s.junta ? `<div class="fw-semibold" style="color:var(--dw-p)">${esc(s.cargo)}</div>${DESC_CARGO[s.cargo] ? `<div class="small text-body-secondary">${esc(DESC_CARGO[s.cargo])}</div>` : ''}` : ''}
+          ${s.junta ? [s.cargo, s.cargo2].filter(Boolean).map((cg) => `<div class="fw-semibold" style="color:var(--dw-p)">${esc(cg)}</div>${DESC_CARGO[cg] ? `<div class="small text-body-secondary">${esc(DESC_CARGO[cg])}</div>` : ''}`).join('') : ''}
           <div class="d-flex flex-wrap gap-1 mt-1">${C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo))} <span class="badge rounded-pill text-bg-light">${esc(RO_.TIPO[s.tipo_membresia] || s.tipo_membresia)}</span>
           ${s.activado ? '<span class="badge rounded-pill text-bg-success"><i class="bi bi-patch-check me-1"></i>Activo en el club</span>' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'} ${s.myrotary_id || s.myrotary_at || s.myrotary_url ? '<span class="badge rounded-pill text-bg-info"><i class="bi bi-globe2 me-1"></i>En My Rotary</span>' : '<span class="badge rounded-pill text-bg-light border">Sin My Rotary</span>'}</div></div></div>
         ${fechas(s)}
@@ -187,7 +188,7 @@ DW.ready.then(async (me) => {
     if (!completos) return `<b class="${cls}" title="${esc(s.nombre)}">${esc(`${s.nombre_usual || s.primer_nombre} ${s.apellido_usual || s.primer_apellido}`)}</b>`;
     return `<span class="${cls}"><b class="d-block text-truncate">${esc([s.primer_nombre, s.segundo_nombre].filter(Boolean).join(' '))}</b><small class="d-block text-truncate text-body-secondary">${esc([s.primer_apellido, s.segundo_apellido].filter(Boolean).join(' '))}</small></span>`;
   };
-  const tarjetaJunta = (s) => conWA(s, `<button type="button" class="ro-jcard" data-id="${s.id}">${RO_.avatar(s, 76)}${nombreVer(s)}<span class="cargo" title="${esc(DESC_CARGO[s.cargo] || '')}">${esc(s.cargo)}</span>${accesoBadge(s)}${s.activado ? '' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'}</button>`);
+  const tarjetaJunta = (s) => conWA(s, `<button type="button" class="ro-jcard" data-id="${s.id}">${RO_.avatar(s, 76)}${nombreVer(s)}<span class="cargo" title="${esc([s.cargo, s.cargo2].filter(Boolean).map((cg) => DESC_CARGO[cg] || cg).join('\n'))}">${esc(s.cargos || s.cargo)}</span>${accesoBadge(s)}${s.activado ? '' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'}</button>`);
   const tarjetaSocio = (s) => conWA(s, `<button type="button" class="ro-scard" data-id="${s.id}">${RO_.avatar(s, 44)}<span class="flex-grow-1 min-w-0">${nombreVer(s, 'd-block text-truncate')}<span class="d-flex align-items-center flex-wrap gap-2 mt-1"><span class="small text-body-secondary">${esc(RO_.TIPO[s.tipo_membresia] || '')}</span>${accesoBadge(s)}</span></span>${s.estado !== 'activo' ? C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo)) : s.activado && !invitable(s) ? '<i class="bi bi-patch-check-fill text-success" title="Activado"></i>' : ''}</button>`);
 
   // Acceso a la app: Presidencia (owner) · Junta (admin, ve y edita todo) · Socio (staff, ve lo del club y lo suyo) · invitado · sin acceso
@@ -207,7 +208,7 @@ DW.ready.then(async (me) => {
     ['sin_acceso', 'Sin acceso', (s) => vivo(s) && miembro(s) && !s.acceso], ['inactivos', 'Inactivos', (s) => !vivo(s)]];
   const PLEGADOS = new Set(['socio_externo', 'voluntario_invitado']);
   function pintarSocios() {
-    const q = filtro.toLowerCase(), f0 = rows.filter((s) => !q || `${s.nombre} ${s.cargo || ''} ${s.profesion || ''}`.toLowerCase().includes(q));
+    const q = filtro.toLowerCase(), f0 = rows.filter((s) => !q || `${s.nombre} ${s.cargo || ''} ${s.cargo2 || ''} ${s.profesion || ''}`.toLowerCase().includes(q));
     const regla = (CHIPS.find((c) => c[0] === chip) || CHIPS[0])[2];
     view.querySelector('[data-chips]').innerHTML = CHIPS.map(([k, l, fn]) => { const n = f0.filter(fn).length; return n || k === chip || k === 'todos'
       ? `<button type="button" class="btn btn-sm rounded-pill ${k === chip ? 'btn-primary' : 'btn-light'}" data-chip="${k}">${l} <span class="badge rounded-pill ${k === chip ? 'text-bg-light' : 'text-bg-secondary'}">${n}</span></button>` : ''; }).join('')
@@ -221,7 +222,7 @@ DW.ready.then(async (me) => {
       const orden = [...f].sort((a, b) => (a.junta ? a.orden_cargo : 99) - (b.junta ? b.orden_cargo : 99) || a.nombre.localeCompare(b.nombre));
       L.innerHTML = `<div class="dw-card p-0 table-responsive"><table class="table dw-table align-middle mb-0"><thead><tr><th>Nombre</th><th>Cargo / tipo</th><th>Estado</th><th>Ingreso</th><th>Activación</th><th>My Rotary</th><th>Acceso</th></tr></thead><tbody>
         ${orden.map((s) => `<tr data-id="${s.id}" style="cursor:pointer"><td><div class="d-flex align-items-center gap-2">${RO_.avatar(s, 30)}${nombreVer(s)}</div></td>
-          <td>${s.junta ? esc(s.cargo) : esc(RO_.TIPO[s.tipo_membresia] || '')}</td><td>${C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo))}</td>
+          <td>${s.junta ? esc(s.cargos || s.cargo) : esc(RO_.TIPO[s.tipo_membresia] || '')}</td><td>${C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo))}</td>
           <td data-order="${esc(s.fecha_ingreso || '')}">${s.fecha_ingreso ? C.day(s.fecha_ingreso) : '—'}</td><td data-order="${esc(s.activado_at || '')}">${s.activado ? C.day(s.activado_at) : miembro(s) ? '<span class="badge text-bg-warning">Sin activar</span>' : '—'}</td>
           <td>${s.myrotary_id ? esc(s.myrotary_id) : '—'}</td><td>${accesoBadge(s)}</td></tr>`).join('')}</tbody></table></div>`;
       return;
