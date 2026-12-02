@@ -59,7 +59,7 @@ DW.ready.then(async (me) => {
     { k: 'tipo_membresia', label: 'Tipo de membresía', type: 'select', options: Object.entries(RO_.TIPO) }, { k: 'estado', label: 'Estado', type: 'select', options: Object.entries(RO_.ESTADO).map(([k, [, l]]) => [k, l]) },
     { k: 'email', label: 'Correo', type: 'email' }, { k: 'telefono', label: 'Celular', type: 'text' }, { k: 'documento', label: 'Documento', type: 'text' }, { k: 'fecha_nacimiento', label: 'Fecha de nacimiento', type: 'date' },
     { k: 'fecha_ingreso', label: '1 · Ingreso al club', type: 'date' }, { k: 'activado_at', label: '2 · Activación en el club', type: 'date', hint: 'con certificado' },
-    { k: 'myrotary_at', label: '3 · Activación en My Rotary', type: 'date' }, { k: 'myrotary_id', label: 'ID de My Rotary', type: 'text', hint: 'su código de socio' }, { k: 'profesion', label: 'Profesión', type: 'text' }, { k: 'instagram', label: 'Instagram', type: 'text' },
+    { k: 'myrotary_at', label: '3 · Activación en My Rotary', type: 'date' }, { k: 'myrotary_id', label: 'ID de My Rotary', type: 'text', hint: 'su código de socio' }, { k: 'myrotary_url', label: 'Link del socio en My Rotary', type: 'text', hint: 'https://my.rotary.org/…/profile/…' }, { k: 'profesion', label: 'Profesión', type: 'text' }, { k: 'instagram', label: 'Instagram', type: 'text' },
     { k: 'paga_cuota', label: 'Cuotas', type: 'bool', check: 'Paga cuota mensual', default: true }, { k: 'notas', label: 'Notas', type: 'long' }];
 
   async function editar(s) {
@@ -78,11 +78,12 @@ DW.ready.then(async (me) => {
     if (!out) return false;
     try { await api(`/api/socios/socios/${s.id}/activar`, { method: 'POST', body: out }); toast('Activado en el club: ya tiene su certificado'); await cargar(); return true; } catch (x) { toast(x.message, false); return false; }
   }
+  const mrUrl = (s) => (/^https:\/\//i.test(s.myrotary_url || '') ? s.myrotary_url : '#');
   // Las 3 fechas de cada socio
   const fechas = (s) => `<div class="ro-3f">
       <div class="${s.fecha_ingreso ? 'on' : ''}"><i class="bi bi-door-open"></i><span>Ingreso al club</span><b>${s.fecha_ingreso ? C.day(s.fecha_ingreso) : '—'}</b></div>
       <div class="${s.activado_at ? 'on' : ''}"><i class="bi bi-patch-check"></i><span>Activación en el club</span><b>${s.activado_at ? C.day(s.activado_at) : 'Sin activar'}</b></div>
-      <div class="${s.myrotary_at || s.myrotary_id ? 'on' : ''}"><i class="bi bi-globe2"></i><span>My Rotary</span><b>${s.myrotary_at ? C.day(s.myrotary_at) : s.myrotary_id ? 'Sin fecha' : 'No está'}</b>${s.myrotary_id ? `<small>ID ${esc(s.myrotary_id)}</small>` : ''}</div></div>`;
+      <div class="${s.myrotary_at || s.myrotary_id || s.myrotary_url ? 'on' : ''}"><i class="bi bi-globe2"></i><span>My Rotary</span><b>${s.myrotary_at ? C.day(s.myrotary_at) : s.myrotary_id || s.myrotary_url ? 'Sin fecha' : 'No está'}</b>${s.myrotary_id ? `<small>ID ${esc(s.myrotary_id)}</small>` : ''}${s.myrotary_url ? `<small><a href="${esc(mrUrl(s))}" target="_blank" rel="noopener">Ver perfil</a></small>` : ''}</div></div>`;
 
   // Ciclo del socio: lo que le falta para quedar completo (ingreso → activación con certificado → My Rotary, acceso y firma si es junta)
   function pasos(s, R) {
@@ -91,7 +92,7 @@ DW.ready.then(async (me) => {
     if (!s.fecha_ingreso) p.push(['bi-door-open', 'Registrar la fecha de ingreso al club', M ? `data-editar="${s.id}"` : '']);
     if (s.estado === 'aspirante' || s.tipo_membresia === 'aspirante') p.push(['bi-hourglass-split', 'Aspirante: cuando cumpla el proceso, cámbialo a socio y actívalo', M ? `data-editar="${s.id}"` : '']);
     else if (!s.activado) p.push(['bi-patch-check', 'Activarlo en el club (genera su certificado)', M ? `data-activar="${s.id}"` : '']);
-    if (!s.myrotary_id && !s.myrotary_at && s.estado === 'activo') p.push(['bi-globe2', 'Registrarlo en My Rotary', M ? `data-mr="${s.id}"` : '']);
+    if (!s.myrotary_id && !s.myrotary_at && !s.myrotary_url && s.estado === 'activo') p.push(['bi-globe2', 'Registrarlo en My Rotary', M ? `data-mr="${s.id}"` : '']);
     if (!s.email) p.push(['bi-envelope', 'Falta su correo (sin él no puede entrar a la app)', M ? `data-editar="${s.id}"` : '']);
     else if (!(R && R.acceso)) p.push(['bi-key', 'Darle acceso a la app', '']);
     if (s.junta && !s.tiene_firma) p.push(['bi-pen', 'Falta su firma para los certificados', '']);
@@ -110,9 +111,9 @@ DW.ready.then(async (me) => {
         <div class="d-flex gap-3 align-items-center mb-3">${RO_.avatar(s, 84)}<div class="min-w-0"><h2 class="h4 mb-1">${esc(s.nombre)}</h2>
           ${s.junta ? `<div class="fw-semibold" style="color:var(--dw-p)">${esc(s.cargo)}</div>${DESC_CARGO[s.cargo] ? `<div class="small text-body-secondary">${esc(DESC_CARGO[s.cargo])}</div>` : ''}` : ''}
           <div class="d-flex flex-wrap gap-1 mt-1">${C.chip(...(RO_.ESTADO[s.estado] || RO_.ESTADO.activo))} <span class="badge rounded-pill text-bg-light">${esc(RO_.TIPO[s.tipo_membresia] || s.tipo_membresia)}</span>
-          ${s.activado ? '<span class="badge rounded-pill text-bg-success"><i class="bi bi-patch-check me-1"></i>Activo en el club</span>' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'} ${s.myrotary_id || s.myrotary_at ? '<span class="badge rounded-pill text-bg-info"><i class="bi bi-globe2 me-1"></i>En My Rotary</span>' : '<span class="badge rounded-pill text-bg-light border">Sin My Rotary</span>'}</div></div></div>
+          ${s.activado ? '<span class="badge rounded-pill text-bg-success"><i class="bi bi-patch-check me-1"></i>Activo en el club</span>' : '<span class="badge rounded-pill text-bg-warning">Sin activar</span>'} ${s.myrotary_id || s.myrotary_at || s.myrotary_url ? '<span class="badge rounded-pill text-bg-info"><i class="bi bi-globe2 me-1"></i>En My Rotary</span>' : '<span class="badge rounded-pill text-bg-light border">Sin My Rotary</span>'}</div></div></div>
         ${fechas(s)}
-        ${s.documento || s.myrotary_id ? `<div class="d-flex flex-wrap gap-3 small mb-2">${s.documento ? `<span><i class="bi bi-person-vcard me-1 text-body-secondary"></i>Cédula <b>${esc(s.documento)}</b></span>` : ''}${s.myrotary_id ? `<span><i class="bi bi-globe2 me-1 text-body-secondary"></i>ID My Rotary <b>${esc(s.myrotary_id)}</b></span>` : ''}</div>` : ''}
+        ${s.documento || s.myrotary_id || s.myrotary_url ? `<div class="d-flex flex-wrap gap-3 small mb-2">${s.documento ? `<span><i class="bi bi-person-vcard me-1 text-body-secondary"></i>Cédula <b>${esc(s.documento)}</b></span>` : ''}${s.myrotary_id ? `<span><i class="bi bi-globe2 me-1 text-body-secondary"></i>ID My Rotary <b>${esc(s.myrotary_id)}</b></span>` : ''}${s.myrotary_url ? `<a href="${esc(mrUrl(s))}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right me-1"></i>Perfil en My Rotary</a>` : ''}</div>` : ''}
         ${pasos(s, R0)}
         <div class="row g-2 mb-3">
           <div class="col-4"><div class="dw-card p-2 text-center"><div class="fs-4 fw-bold">${d.asistencia.pct ?? '—'}${d.asistencia.pct != null ? '%' : ''}</div><div class="small text-body-secondary">Asistencia (${d.asistencia.presente}/${d.asistencia.total})</div></div></div>
@@ -239,10 +240,10 @@ DW.ready.then(async (me) => {
   }
 
   async function myRotary(s) {
-    const out = await C.form({ title: `My Rotary · ${s.nombre}`, fields: [{ k: 'myrotary_id', label: 'ID de My Rotary', type: 'text' }, { k: 'myrotary_at', label: 'Fecha de activación en My Rotary', type: 'date' }],
-      values: { myrotary_id: s.myrotary_id || '', myrotary_at: s.myrotary_at || '' }, okText: 'Guardar' });
+    const out = await C.form({ title: `My Rotary · ${s.nombre}`, fields: [{ k: 'myrotary_id', label: 'ID de My Rotary', type: 'text' }, { k: 'myrotary_url', label: 'Link del socio en My Rotary', type: 'text' }, { k: 'myrotary_at', label: 'Fecha de activación en My Rotary', type: 'date' }],
+      values: { myrotary_id: s.myrotary_id || '', myrotary_url: s.myrotary_url || '', myrotary_at: s.myrotary_at || '' }, okText: 'Guardar' });
     if (!out) return;
-    try { await api(`/api/socios/socios/${s.id}`, { method: 'PATCH', body: { myrotary_id: out.myrotary_id || null, myrotary_at: out.myrotary_at || null } }); toast('My Rotary actualizado'); await cargar(); } catch (x) { toast(x.message, false); }
+    try { await api(`/api/socios/socios/${s.id}`, { method: 'PATCH', body: { myrotary_id: out.myrotary_id || null, myrotary_url: out.myrotary_url || null, myrotary_at: out.myrotary_at || null } }); toast('My Rotary actualizado'); await cargar(); } catch (x) { toast(x.message, false); }
   }
 
   /* ---------- Certificados: activación (de cada socio), junta del año y reconocimientos ---------- */
