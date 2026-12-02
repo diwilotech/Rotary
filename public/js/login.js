@@ -113,12 +113,26 @@ if (window.top !== window.self) window.top.location.replace('/');
     $('title').textContent = 'Únete a tu club'; $('sub').textContent = 'Elige tu club y llena tus datos';
     f.querySelectorAll('.dl-pasos, [data-paso], [data-nav], [data-reg-google], [data-reg-o]').forEach((x) => { x.hidden = true; });
     const el = f.querySelector('[data-elegir]'); el.hidden = false;
-    try {
-      const d = await api('/api/registro/clubes'), grupos = {};
-      for (const k of d.rows) (grupos[k.programa_nombre] ||= []).push(k);
-      el.querySelector('select').insertAdjacentHTML('beforeend', Object.entries(grupos).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((k) => `<option value="${esc(k.id)}">${esc(k.nombre)}</option>`).join('')}</optgroup>`).join(''));
-    } catch (ex) { err.textContent = ex.message; }
-    el.querySelector('select').onchange = (e) => { if (e.target.value) location.href = `/registrarme?club=${encodeURIComponent(e.target.value)}`; };
+    // Primero el país; luego buscar el club (cada resultado dice su distrito y su zona)
+    const selP = el.querySelector('[name="pais"]'), q = el.querySelector('[name="buscar_club"]'), lista = el.querySelector('[data-clubes]');
+    let clubes = [];
+    try { clubes = (await api('/api/registro/clubes')).rows; } catch (ex) { err.textContent = ex.message; return; }
+    const paises = [...new Set(clubes.map((k) => k.pais || 'Otro país'))].sort();
+    selP.insertAdjacentHTML('beforeend', paises.map((p) => `<option>${esc(p)}</option>`).join(''));
+    if (paises.length === 1) selP.value = paises[0];
+    const sin = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const pintar = () => {
+      const p = selP.value; q.hidden = !p;
+      if (!p) { lista.innerHTML = ''; return; }
+      const t = sin(q.value.trim());
+      const l = clubes.filter((k) => (k.pais || 'Otro país') === p && (!t || sin(`${k.nombre} ${k.distrito || ''} ${k.programa_nombre}`).includes(t)));
+      lista.innerHTML = l.length ? l.slice(0, 60).map((k) => `<button type="button" data-club="${esc(k.id)}"><b>${esc(k.nombre)}</b><small>${[k.programa_nombre, k.distrito ? `Distrito ${esc(k.distrito)}` : '', k.zona ? `Zona ${esc(k.zona)}` : '', esc(k.pais || '')].filter(Boolean).join(' · ')}</small></button>`).join('')
+        : '<p class="dl-nota" style="margin:0">No encontramos ese club. Revisa el nombre o pide el enlace a la junta de tu club.</p>';
+    };
+    selP.onchange = () => { q.value = ''; pintar(); if (selP.value) q.focus(); };
+    q.oninput = pintar;
+    lista.onclick = (e) => { const b = e.target.closest('[data-club]'); if (b) location.href = `/registrarme?club=${encodeURIComponent(b.dataset.club)}`; };
+    pintar();
   }
 
   async function startRegistro(token, club) {
@@ -158,7 +172,7 @@ if (window.top !== window.self) window.top.location.replace('/');
       } catch (ex) { err.textContent = ex.message; }
     }
     if (!google && cfg?.google) { gb.href = `${cfg.google}&registro=${encodeURIComponent(token || club)}`; gb.hidden = false; go.hidden = false; }
-    if (club) { f.querySelector('[data-yacuenta]').hidden = true; $('sub').textContent = `${info.programa_nombre} · la junta aprobará tu solicitud`; }
+    if (club) { f.querySelector('[data-yacuenta]').hidden = true; $('sub').textContent = [info.programa_nombre, info.distrito ? `Distrito ${info.distrito}` : '', info.zona ? `Zona ${info.zona}` : '', 'la junta aprobará tu solicitud'].filter(Boolean).join(' · '); }
     if (info.menores) f.querySelector('[data-adulto]').textContent = 'Soy mayor de edad o tengo la autorización de mi madre, padre o acudiente.';
     f.fecha_nacimiento.max = new Date().toISOString().slice(0, 10);
 

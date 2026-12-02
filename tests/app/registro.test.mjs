@@ -53,7 +53,7 @@ export default async function ({ check, client, newBusiness, TS_TOKEN, APP }) {
   // Registrarse eligiendo el club (sin enlace)
   const clubes = (await client()('/api/registro/clubes')).data.rows || [];
   const C1 = await client()(`/api/registro/club/${K.id}`, { method: 'POST', body: { primer_nombre: 'Elena', primer_apellido: 'Elige', email: `elena${Date.now()}@ejemplo.com`, documento: '55443322', fecha_nacimiento: '1997-07-07', password: 'clave-segura-9', consent: true, adult: true, turnstile: TS_TOKEN } });
-  check('Registro: también se puede elegir el club de la lista; queda pendiente de la junta', clubes.some((k) => k.id === K.id && k.nombre.includes('Club Registro')) && C1.status === 200 && C1.data.pendiente === true, JSON.stringify([C1.status, C1.data]));
+  check('Registro: también se puede elegir el club de la lista (con país, distrito y zona); queda pendiente de la junta', clubes.some((k) => k.id === K.id && k.nombre.includes('Club Registro') && k.pais === 'Colombia' && k.distrito === '4271' && k.zona === '25A') && C1.status === 200 && C1.data.pendiente === true, JSON.stringify([C1.status, C1.data]));
 
   // Cuenta que ya existe: debe usar su contraseña
   check('Registro: con una cuenta que ya existe, la contraseña equivocada no entra', (await client()(`/api/registro/${token}`, { method: 'POST', body: { nombre: 'Pedro Nuevo', email: mail, password: 'otra-clave-123', consent: true, adult: true, turnstile: TS_TOKEN } })).status >= 400);

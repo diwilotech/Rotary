@@ -18,7 +18,7 @@ import { db, uuid } from '../lib/db.js';
 import { audit } from '../lib/audit.js';
 import { userByEmail, checkPassword, setPassword } from '../lib/auth.js';
 import { verifyTurnstile } from '../lib/turnstile.js';
-import { programa, conSigla } from '../lib/rotaract.js';
+import { programa, conSigla, ubicacionClub } from '../lib/rotaract.js';
 import { startSession, POLICY_VERSION } from './auth.js';
 import { enviar } from '../lib/correo.js';
 import { datosGoogle } from './ingreso-externo.js';
@@ -125,9 +125,10 @@ export function routes(r) {
 
   // Lista de clubes para registrarse sin enlace (pantalla de ingreso → «¿Eres nuevo?»)
   r.get('/api/registro/clubes', 'public', async (c) => {
-    const rows = await all(c.env, `SELECT b.id, b.name, COALESCE(k.programa, 'rotaract') programa FROM businesses b LEFT JOIN ro_club_config k ON k.business_id = b.id
-      WHERE b.status = 'active' AND b.archived_at IS NULL AND COALESCE(k.es_distrito, 0) = 0 ORDER BY b.name`);
-    return json({ rows: rows.map((x) => { const p = programa(x.programa); return { id: x.id, nombre: conSigla(x.name, p.id), programa: p.id, programa_nombre: p.nombre }; }) });
+    const rows = await all(c.env, `SELECT b.id, b.name, COALESCE(k.programa, 'rotaract') programa, COALESCE(k.distrito, ?) distrito, k.kit FROM businesses b LEFT JOIN ro_club_config k ON k.business_id = b.id
+      WHERE b.status = 'active' AND b.archived_at IS NULL AND COALESCE(k.es_distrito, 0) = 0 ORDER BY b.name`, c.env.DISTRITO_DEFECTO || '4271');
+    // Con país, distrito y zona: la página pide primero el país y luego busca el club
+    return json({ rows: rows.map((x) => { const p = programa(x.programa); return { id: x.id, nombre: conSigla(x.name, p.id), programa: p.id, programa_nombre: p.nombre, ...ubicacionClub(x.kit, x.distrito) }; }) });
   });
   // (antes de /api/registro/:token: si no, «clubes» se tomaría como un token)
 
@@ -154,8 +155,8 @@ export function routes(r) {
   r.get('/api/registro/club/:id', 'public', async (c) => {
     const k = await clubPorId(c.env, c.params.id);
     if (!k) throw new HttpError(404, 'Ese club no está disponible para registrarse.', 'BAD_LINK');
-    const p = programa(k.programa);
-    return json({ club: conSigla(k.name, p.id), programa: p.id, programa_nombre: p.nombre, menores: p.id === 'interact', aprobacion: true });
+    const p = programa(k.programa), cfg = await one(c.env, 'SELECT kit, distrito FROM ro_club_config WHERE business_id = ?', k.id);
+    return json({ club: conSigla(k.name, p.id), programa: p.id, programa_nombre: p.nombre, menores: p.id === 'interact', aprobacion: true, ...ubicacionClub(cfg?.kit, cfg?.distrito || c.env.DISTRITO_DEFECTO || '4271') });
   });
 
   r.post('/api/registro/:token', 'public', async (c) => {

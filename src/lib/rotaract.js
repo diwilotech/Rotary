@@ -153,6 +153,13 @@ export async function clubesDelDistrito(env, codigo, prog = 'rotaract') {
 export const EN_DISTRITO = `business_id IN (SELECT b.id FROM businesses b LEFT JOIN ro_club_config k ON k.business_id = b.id
   WHERE b.status = 'active' AND b.archived_at IS NULL AND COALESCE(k.es_distrito, 0) = 0 AND COALESCE(k.distrito, ?) = ? AND COALESCE(k.programa, 'rotaract') = ?)`;
 export const enDistrito = (env, codigo, prog = 'rotaract') => [env.DISTRITO_DEFECTO || '4271', codigo, prog];
+// País y zona de Rotary de cada distrito (si el club no los escribió en Datos del club). Zona 25A = Colombia: distritos 4271 y 4281.
+export const DISTRITOS_INFO = { 4271: { pais: 'Colombia', zona: '25A' }, 4281: { pais: 'Colombia', zona: '25A' } };
+export function ubicacionClub(kit, distrito) {
+  let k = {}; try { k = JSON.parse(kit || '{}').club || {}; } catch (_) { k = {}; }
+  const d = DISTRITOS_INFO[distrito] || {};
+  return { distrito: distrito && distrito !== '0' ? distrito : null, pais: k.pais || d.pais || null, zona: k.zona || d.zona || null };
+}
 // Orden del día sugerido de una reunión ordinaria. El distrito lo puede cambiar para sus clubes (ro_club_config.orden_dia).
 // Orden del día sugerido: cada punto con quién lo dirige y qué se hace en él (lo ven los clubes al armar el acta)
 export const ORDEN_DIA = [
