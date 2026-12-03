@@ -57,5 +57,9 @@
   // Sin secretos para Diwilo: la administración llega por RPC (export class Platform en src/index.js).
 
   // Módulos horizontales (Finanzas, Marketing): Worker central «Diwilo Modulos» por RPC (modulos.app.json → "centrales").
-  "services": [{ "binding": "MODULOS", "service": "diwilo-modulos", "entrypoint": "Modulos" }]
+  "services": [{ "binding": "MODULOS", "service": "diwilo-modulos", "entrypoint": "Modulos" }],
+
+  // Juegos en vivo: un objeto por sala que avisa a los celulares cuando hay jugada (src/lib/juegos/vivo.js)
+  "durable_objects": { "bindings": [{ "name": "SALAS", "class_name": "SalaVivo" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SalaVivo"] }]
 }

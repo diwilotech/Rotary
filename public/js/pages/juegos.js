@@ -1,5 +1,6 @@
 // Juegos del club: la sala de juegos (catálogo, código para unirse, salas abiertas, ranking del año) y cada partida.
-// La partida se actualiza sola (consulta cada 1,5 s y solo se redibuja si cambió); los tableros están en /js/juegos/tableros.js.
+// En vivo: la partida abre un WebSocket con la sala y, cuando alguien juega, el servidor avisa y el celular pide su vista (y por si
+// acaso consulta cada 20 s). Sin WebSocket consulta cada 1,5 s. Solo se redibuja si cambió; los tableros están en /js/juegos/tableros.js.
 // Conexión: si falla la red se muestra «Reconectando…» y se reintenta cada vez más espaciado; al volver a la pestaña consulta
 // de una vez; la sala queda guardada en el celular y al abrir Juegos vuelve sola. Entrar por enlace: /staff/juegos.html?codigo=ABCD.
 // Contenido de cada juego (preguntas, palabras, frases, casillas): /js/juegos/contenido.js. Retos y ranking del distrito.
@@ -64,6 +65,13 @@ DW.ready.then(async (me) => {
     .jg-cas.sale{border-color:var(--dw-p);background:rgba(var(--dw-p-rgb),.12)}.jg-cas.m{background:var(--dw-p);border-color:var(--dw-p);color:#fff}.jg-cas.libre{background:#f3c64b;border-color:#f3c64b;font-size:1.3rem}.jg-cas:disabled{cursor:default}
     .jg-hist{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.jg-hist span{font-size:.75rem;padding:2px 8px;border-radius:999px;background:var(--bs-secondary-bg)}
     @keyframes jgb{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}.jg-brilla{animation:jgb 1s infinite}
+    .jg-barra{display:flex;gap:8px;overflow-x:auto;padding:12px 2px 2px;margin-top:12px;border-top:1px dashed var(--bs-border-color)}
+    .jg-asiento{position:relative;flex:1 0 82px;max-width:140px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px 6px;border-radius:14px;background:var(--bs-tertiary-bg);font-size:.8rem;transition:transform .3s,box-shadow .3s,background .3s}
+    .jg-asiento.turno{background:rgba(var(--dw-p-rgb),.12);box-shadow:0 0 0 2px var(--dw-p),0 6px 14px rgba(var(--dw-p-rgb),.25);transform:translateY(-4px)}.jg-asiento.off{opacity:.55}
+    .jg-asiento .jg-le{color:var(--dw-p);font-weight:700}.jg-off{position:absolute;top:4px;right:6px;font-size:.75rem}.jg-tq-m{font-size:1.1rem}.jg-tq-m.x{color:#17458F}.jg-tq-m.o{color:#D41367}
+    .jg-k{display:inline-flex}.jg-nuevo{animation:jgnuevo .5s cubic-bezier(.2,.9,.3,1.25)}.jg-tq.jg-nuevo{animation:jgpop .35s cubic-bezier(.2,.9,.3,1.4)}.jg-bola.jg-nuevo{animation:jgrueda .8s cubic-bezier(.2,.8,.3,1.1)}
+    @keyframes jgnuevo{from{transform:translateY(60px) scale(.6) rotate(-8deg);opacity:0}to{transform:none;opacity:1}}@keyframes jgpop{from{transform:scale(.2);opacity:0}}
+    @keyframes jgrueda{from{transform:translateX(-140px) rotate(-540deg);opacity:0}}@media (prefers-reduced-motion:reduce){.jg-nuevo{animation:none}}
     .jg-jug{display:flex;flex-wrap:wrap;gap:6px}.jg-jug span{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:999px;background:rgba(var(--dw-p-rgb),.07);font-size:.85rem}
   </style>`);
   // Vuelve a dibujar sin perder lo que se está escribiendo en un formulario (Dos verdades y una mentira)
@@ -76,7 +84,7 @@ DW.ready.then(async (me) => {
 
   /* ---------- Sala de juegos ---------- */
   async function lobby() {
-    clearInterval(timer); sala = null; sel = null; red(true); history.replaceState(null, '', location.pathname); h1.textContent = 'Juegos';
+    clearInterval(timer); cortarVivo(); sala = null; sel = null; red(true); history.replaceState(null, '', location.pathname); h1.textContent = 'Juegos';
     acciones.innerHTML = '';
     view.innerHTML = '<div class="dw-card text-body-secondary">Cargando…</div>';
     const [cat, salas, rk, retos, rkc] = await Promise.all([api('/api/juegos/catalogo'), api('/api/juegos/salas'), api('/api/juegos/ranking').catch(() => ({ rows: [] })),
@@ -113,7 +121,7 @@ DW.ready.then(async (me) => {
   /* ---------- Preguntas, palabras, frases o casillas de un juego (en la página, no en una ventana) ---------- */
   // Desde la tarjeta del juego vuelve a la sala de juegos; desde la sala de espera vuelve a esa sala.
   function banco(juego, desdeSala = null) {
-    clearInterval(timer); red(true);
+    clearInterval(timer); cortarVivo(); red(true);
     const g = deCat(juego);
     h1.textContent = `${g.emoji} ${g.nombre}`; acciones.innerHTML = '';
     history.replaceState(null, '', `#banco=${juego}`);
@@ -152,24 +160,58 @@ DW.ready.then(async (me) => {
         <div class="d-flex gap-2 justify-content-center"><button class="btn btn-primary" data-crear="${s.sala.juego}">Jugar otra vez</button><button class="btn btn-light" data-volver>Volver a Juegos</button></div>`;
     } else {
       const R = window.RoJuegos[s.sala.juego];
-      cuerpo = `<div class="dw-card mb-2">${jug}</div>${k.juega(k.yo) ? '' : '<div class="alert alert-info small py-2">Estás viendo la partida.</div>'}<div class="dw-card">${R ? R(s.juego, k) : 'Juego no disponible'}</div>`;
+      cuerpo = `${MESA.has(s.sala.juego) ? '' : `<div class="dw-card mb-2">${jug}</div>`}${k.juega(k.yo) ? '' : '<div class="alert alert-info small py-2">Estás viendo la partida.</div>'}<div class="dw-card">${R ? R(s.juego, k) : 'Juego no disponible'}</div>`;
     }
     pintarSinPerder(cuerpo);
+    animar(s);
     relojes();
   }
-  function relojes() { view.querySelectorAll('[data-deadline]').forEach((el) => { const s = Math.max(0, Math.ceil((Number(el.dataset.deadline) - (Date.now() + desfase)) / 1000)); el.textContent = `⏱ ${s} s`; el.classList.toggle('text-danger', s <= 5); }); }
+  // Lo nuevo desde la vista anterior (data-k) entra animado; al llegarte el turno el celular vibra.
+  const MESA = new Set(['parques', 'domino', 'rotacartas', 'tictactoe']);   // traen su barra de jugadores abajo
+  let vistos = null, vistosSala = null, miTurnoAntes = false;
+  function animar(s) {
+    if (vistosSala !== s.sala.id) { vistos = null; vistosSala = s.sala.id; }
+    const ahora = new Set();
+    view.querySelectorAll('[data-k]').forEach((el) => { ahora.add(el.dataset.k); if (vistos && !vistos.has(el.dataset.k)) el.classList.add('jg-nuevo'); });
+    vistos = ahora;
+    const miTurno = s.sala.estado === 'jugando' && s.juego?.turno === s.yo;
+    if (miTurno && !miTurnoAntes) navigator.vibrate?.(80);
+    miTurnoAntes = miTurno;
+  }
+  let vencio = 0;   // al acabarse el tiempo del turno se consulta una vez: el servidor aplica lo que toca y avisa a todos
+  function relojes() {
+    view.querySelectorAll('[data-deadline]').forEach((el) => { const dl = Number(el.dataset.deadline), s = Math.max(0, Math.ceil((dl - (Date.now() + desfase)) / 1000)); el.textContent = `⏱ ${s} s`; el.classList.toggle('text-danger', s <= 5);
+      if (dl < Date.now() + desfase - 700 && vencio !== dl) { vencio = dl; consultar(true); } });
+  }
   async function abrir(id, datos = null) {
-    clearInterval(timer); sel = null;
+    clearInterval(timer); cortarVivo(); sel = null;
     try { sala = datos || (await api(`/api/juegos/salas/${id}`)); } catch (x) { toast(x.message, false); return lobby(); }
     desfase = (sala.ahora || Date.now()) - Date.now();
     history.replaceState(null, '', `#sala=${sala.sala.id}`); pintarSala();
-    let tic = 0; fallos = 0; espera = 0;
-    timer = setInterval(() => { relojes(); if (ocupado || ++tic % 3 !== 0) return; if (espera > 0) { espera--; return; } consultar(); }, 500);   // cada 1,5 s (el reloj, cada 0,5 s)
+    let tic = 0; fallos = 0; espera = 0; vivo(sala.sala.id);
+    // el reloj, cada 0,5 s; la consulta, cada 1,5 s sin WebSocket o cada 20 s con él (latido y por si se perdió un aviso)
+    timer = setInterval(() => { relojes(); if (ocupado || ++tic % (ws?.readyState === 1 ? 40 : 3) !== 0) return; if (espera > 0) { espera--; return; } consultar(); }, 500);
   }
+  // WebSocket de la sala: solo trae «hubo cambio». Si se cae, se reintenta (2 s → 4 → … hasta 30 s) y mientras tanto se consulta cada 1,5 s.
+  let ws = null, wsSala = null, wsFallos = 0, wsReintento = null, wsPing = null;
+  function vivo(id) {
+    if (!('WebSocket' in window) || (ws && wsSala === id && ws.readyState <= 1)) return;
+    cortarVivo(); wsSala = id;
+    const s = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/juegos/salas/${id}/vivo`); ws = s;
+    s.onopen = () => { wsFallos = 0; wsPing = setInterval(() => { try { s.send('ping'); } catch (_) {} }, 25000); consultar(); };
+    s.onmessage = (e) => { if (e.data === 'pong') return; try { const m = JSON.parse(e.data); if (m.v && sala && m.v === sala.v) return; } catch (_) {} consultar(true); };
+    s.onclose = () => {
+      clearInterval(wsPing); if (ws !== s) return; ws = null;
+      if (sala && sala.sala.id === id && sala.sala.estado !== 'terminada') wsReintento = setTimeout(() => vivo(id), Math.min(30000, 2000 * 2 ** wsFallos++));
+    };
+  }
+  function cortarVivo() { clearTimeout(wsReintento); clearInterval(wsPing); const s = ws; ws = null; wsSala = null; try { s?.close(1000); } catch (_) {} }
   // Consulta la sala. Sin red: «Reconectando…» y reintentos cada vez más espaciados (1,5 s → 3 → 6 → hasta 12 s)
-  let consultando = false;
-  async function consultar() {
-    if (!sala || consultando) return; consultando = true;
+  let consultando = false, otraVez = false;
+  async function consultar(aviso = false) {
+    if (!sala) return;
+    if (consultando) { if (aviso) otraVez = true; return; }   // llegó un aviso a mitad de una consulta: se repite al terminar
+    consultando = true; otraVez = false;
     try {
       const r = await api(`/api/juegos/salas/${sala.sala.id}?v=${sala.v}`); desfase = (r.ahora || Date.now()) - Date.now();
       fallos = 0; red(true);
@@ -177,7 +219,7 @@ DW.ready.then(async (me) => {
     } catch (x) {
       if (x.status === 404) { recordar(null); toast('La sala ya no existe', false); return lobby(); }
       fallos++; espera = Math.min(7, 2 ** Math.min(fallos, 3) - 1); red(false);
-    } finally { consultando = false; }
+    } finally { consultando = false; if (otraVez) consultar(); }
   }
   function red(ok) {
     let b = document.querySelector('.jg-net');

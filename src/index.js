@@ -55,6 +55,7 @@ const SECURITY_HEADERS = {
 };
 
 function withHeaders(res, headers) {
+  if (res.status === 101) return res;   // WebSocket (juegos en vivo): se entrega tal cual
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(headers)) out.headers.set(k, v);
   return out;
@@ -171,3 +172,4 @@ export class Platform extends WorkerEntrypoint {
     return platformCall(worker, this.env, this.ctx, method, path, body, origin);
   }
 }
+export { SalaVivo } from './lib/juegos/vivo.js';

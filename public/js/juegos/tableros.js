@@ -9,6 +9,10 @@
   const solo = (k, html) => (k.anfitrion ? html : '<div class="small text-body-secondary">Espera a quien creó la sala…</div>');
   const grilla = (items) => `<div class="jg-gr">${items.join('')}</div>`;
   const reloj = (dl) => (dl ? `<span class="badge text-bg-light border jg-reloj" data-deadline="${dl}"></span>` : '');
+  // Barra de jugadores abajo (juegos por turnos): cada quien con su foto, lo que tiene y, el de turno, resaltado con su reloj.
+  // Lo que tenga data-k nuevo respecto a la vista anterior entra animado (lo hace la página: ficha a la mesa, carta, marca, balota).
+  const barra = (k, turno, info, dl = null) => `<div class="jg-barra">${k.jugadores.filter((p) => k.juega(p.id)).map((p) => `<div class="jg-asiento ${turno === p.id ? 'turno' : ''} ${p.conectado === false ? 'off' : ''}" title="${p.conectado === false ? 'Sin conexión' : ''}">
+      ${avatar(k, p.id, 38)}<b class="text-truncate mw-100">${esc(p.id === k.yo ? 'Tú' : quien(k, p.id))}</b><small>${info(p.id)}</small>${turno === p.id ? (dl ? reloj(dl) : '<small class="jg-le">Le toca</small>') : ''}${p.conectado === false ? '<i class="bi bi-wifi-off jg-off"></i>' : ''}</div>`).join('')}</div>`;
 
   const T = {};
   /* El Impostor */
@@ -49,10 +53,11 @@
   /* Triqui */
   T.tictactoe = (v, k) => {
     const mio = v.marcas[k.yo], miTurno = v.fase === 'jugando' && v.turno === k.yo;
-    const casillas = v.tablero.map((x, i) => `<button type="button" class="jg-tq ${v.linea?.includes(i) ? 'gana' : ''} ${x === 'X' ? 'x' : x === 'O' ? 'o' : ''}" ${!x && miTurno ? `data-act="marcar" data-d="${D({ c: i })}"` : 'disabled'}>${x || ''}</button>`).join('');
+    const casillas = v.tablero.map((x, i) => `<button type="button" class="jg-tq ${v.linea?.includes(i) ? 'gana' : ''} ${x === 'X' ? 'x' : x === 'O' ? 'o' : ''}" ${x ? `data-k="t${i}${x}"` : ''} ${!x && miTurno ? `data-act="marcar" data-d="${D({ c: i })}"` : 'disabled'}>${x || ''}</button>`).join('');
     const est = v.fase === 'jugando' ? (miTurno ? `Tu turno (${mio})` : `Turno de ${esc(quien(k, v.turno))}`) : v.fase === 'gano' ? `¡Ganó ${esc(quien(k, v.ganador_partida))}!` : 'Empate';
     return `<div class="text-center fw-semibold mb-2">${est}</div><div class="jg-triqui">${casillas}</div>
-      ${v.fase !== 'jugando' && k.juega(k.yo) ? `<div class="d-flex gap-2 justify-content-center mt-3">${btn('revancha', {}, 'Revancha')}${btn('terminar', {}, 'Terminar', 'btn-outline-secondary')}</div>` : ''}`;
+      ${v.fase !== 'jugando' && k.juega(k.yo) ? `<div class="d-flex gap-2 justify-content-center mt-3">${btn('revancha', {}, 'Revancha')}${btn('terminar', {}, 'Terminar', 'btn-outline-secondary')}</div>` : ''}
+      ${barra(k, v.fase === 'jugando' ? v.turno : null, (id) => `<b class="jg-tq-m ${v.marcas[id] === 'X' ? 'x' : 'o'}">${v.marcas[id] || ''}</b>`)}`;
   };
   /* Dos verdades y una mentira */
   T.mentira = (v, k) => {
@@ -75,7 +80,6 @@
   const ficha = (f, extra = '', vertical = false) => `<span class="jg-ficha ${vertical ? 'v' : ''} ${extra}">${mitad(f[0])}<span class="jg-sep"></span>${mitad(f[1])}</span>`;
   T.domino = (v, k) => {
     const miTurno = v.fase === 'jugando' && v.turno === k.yo, sel = k.sel?.f;
-    const otros = k.jugadores.filter((p) => k.juega(p.id) && p.id !== k.yo).map((p) => `<span class="jg-chip ${v.turno === p.id ? 'on' : ''}">${esc(quien(k, p.id))} · ${v.cuantas[p.id]} 🁢</span>`).join('');
     let accion = '';
     if (v.fase === 'jugando' && v.mi_mano) {
       const elegida = sel !== undefined ? v.mi_mano[sel] : null, p = v.puntas;
@@ -87,9 +91,10 @@
       return `<button type="button" class="jg-fb" ${miTurno && ok ? (p && f.includes(p[0]) && f.includes(p[1]) && p[0] !== p[1] ? `data-sel="${D({ f: i })}"` : `data-act="poner" data-d="${D({ f: i })}"`) : 'disabled'}>${ficha(f, `${sel === i ? 'sel' : ''} ${miTurno && ok ? 'ok' : ''}`, true)}</button>`; }).join('')}</div>` : '';
     const fin = v.resultado_mano ? `<div class="jg-carta"><div class="jg-big">${v.resultado_mano.tranque ? '¡Tranque!' : '¡Dominó!'}</div><div><b>${esc(quien(k, v.resultado_mano.ganador))}</b> gana la mano y suma ${v.resultado_mano.puntos}</div></div>
       ${v.fase === 'fin_mano' ? `<div class="text-center">${k.anfitrion || k.yo === v.resultado_mano.ganador ? btn('otra_mano', {}, 'Otra mano') : '<span class="small text-body-secondary">Espera la siguiente mano…</span>'}</div>` : ''}` : '';
-    return `<div class="d-flex flex-wrap gap-1 mb-2 justify-content-center">${otros}<span class="jg-chip">Pozo ${v.pozo}</span><span class="jg-chip">Mano ${v.mano_n} · a ${v.meta}</span></div>
-      <div class="jg-mesa">${v.mesa.length ? v.mesa.map((f) => ficha(f, '', f[0] === f[1])).join('') : '<span class="text-body-secondary small">La mesa está vacía</span>'}</div>
-      <div class="small text-center text-body-secondary my-2">${esc(v.ultimo || '')}</div>${fin}<div class="text-center my-2">${accion}</div>${mano}`;
+    return `<div class="d-flex flex-wrap gap-1 mb-2 justify-content-center"><span class="jg-chip">Pozo ${v.pozo}</span><span class="jg-chip">Mano ${v.mano_n} · a ${v.meta}</span></div>
+      <div class="jg-mesa">${v.mesa.length ? v.mesa.map((f) => `<span class="jg-k" data-k="d${v.mano_n}-${f[0]}${f[1]}">${ficha(f, '', f[0] === f[1])}</span>`).join('') : '<span class="text-body-secondary small">La mesa está vacía</span>'}</div>
+      <div class="small text-center text-body-secondary my-2">${esc(v.ultimo || '')}</div>${fin}<div class="text-center my-2">${accion}</div>${mano}
+      ${barra(k, v.fase === 'jugando' ? v.turno : null, (id) => `${v.cuantas[id] ?? 0} fichas`)}`;
   };
   /* Parqués colombiano: tablero en cruz (4) o estrella (6 u 8) de madera. Cada color tiene su brazo: carril del centro
      = su llegada al cielo, salida en el brazo, cárcel en la esquina (con el nombre de quien juega) y su triángulo en el cielo.
@@ -232,7 +237,6 @@
   const carta = (c, P, extra = '', grande = false) => `<span class="jg-rc ${grande ? 'g' : ''} ${c.c ? '' : 'w'} ${extra}" style="--c:${COLC[c.c] || '#111'}" title="${c.t === 'p' ? esc(`${P[c.p][1]}: ${P[c.p][2]}`) : c.t === 'ph' ? 'Paul Harris' : ''}"><b>${cara(c, P)}</b>${c.t === 'p' ? `<small>${esc(P[c.p][1])}</small>` : c.t === 'ph' ? '<small>Paul Harris</small>' : ''}</span>`;
   T.rotacartas = (v, k) => {
     const P = v.poderes, miTurno = v.fase === 'jugando' && v.turno === k.yo;
-    const otros = k.jugadores.filter((p) => k.juega(p.id) && p.id !== k.yo).map((p) => `<span class="jg-chip ${v.turno === p.id ? 'on' : ''}">${esc(quien(k, p.id))} · ${v.cuantas[p.id]} 🂠${v.una.includes(p.id) ? ' <b class="text-danger">¡RotaCartas!</b>' : ''}</span>`).join('');
     const mano = v.mi_mano ? `<div class="jg-mano">${v.mi_mano.map((c) => `<button type="button" class="jg-fb" ${miTurno && (!v.robo || v.robo === c.id) ? `data-sel="${D({ carta: c.id })}"` : 'disabled'}>${carta(c, P, k.sel?.carta === c.id ? 'sel' : '')}</button>`).join('')}</div>` : '';
     let ctrl = '';
     if (miTurno) {
@@ -248,10 +252,11 @@
     } else if (v.fase === 'jugando') ctrl = `<div class="small">Turno de <b>${esc(quien(k, v.turno))}</b></div>`;
     const fin = v.resultado ? `<div class="jg-carta"><div class="jg-big">¡${esc(quien(k, v.resultado.ganador))} se salió!</div><div>Suma ${v.resultado.puntos} puntos (la partida es a ${v.meta})</div></div>
       ${v.fase === 'fin_ronda' ? `<div class="text-center">${k.anfitrion || k.yo === v.resultado.ganador ? btn('otra_ronda', {}, 'Otra ronda') : '<span class="small text-body-secondary">Espera la siguiente ronda…</span>'}</div>` : ''}` : '';
-    return `<div class="d-flex flex-wrap gap-1 mb-2 justify-content-center">${otros}<span class="jg-chip">Mazo ${v.mazo}</span><span class="jg-chip">${v.dir === 1 ? '↻' : '↺'}</span>${v.fase === 'jugando' ? reloj(v.deadline) : ''}</div>
-      <div class="d-flex align-items-center justify-content-center gap-3 my-2">${carta(v.top, P, '', true)}<div class="small">Color<br><b style="color:${COLC[v.color]}">● ${NOMC[v.color]}</b></div></div>
+    return `<div class="d-flex flex-wrap gap-1 mb-2 justify-content-center"><span class="jg-chip">Mazo ${v.mazo}</span><span class="jg-chip">${v.dir === 1 ? '↻' : '↺'}</span></div>
+      <div class="d-flex align-items-center justify-content-center gap-3 my-2"><span class="jg-k" data-k="c${v.top.id}">${carta(v.top, P, '', true)}</span><div class="small">Color<br><b style="color:${COLC[v.color]}">● ${NOMC[v.color]}</b></div></div>
       <div class="small text-center text-body-secondary">${esc(v.log || '')}</div>${fin}<div class="text-center my-2">${ctrl}</div>${mano}
-      <details class="small mt-2"><summary>Poderes del club</summary>${Object.values(P).map(([e, n, t]) => `<div>${e} <b>${esc(n)}</b>: ${esc(t)}</div>`).join('')}<div>🏅 <b>Paul Harris</b> (legendaria): eliges color y te llevas hasta tres cartas más.</div></details>`;
+      <details class="small mt-2"><summary>Poderes del club</summary>${Object.values(P).map(([e, n, t]) => `<div>${e} <b>${esc(n)}</b>: ${esc(t)}</div>`).join('')}<div>🏅 <b>Paul Harris</b> (legendaria): eliges color y te llevas hasta tres cartas más.</div></details>
+      ${barra(k, v.fase === 'jugando' ? v.turno : null, (id) => `${v.cuantas[id] ?? 0} cartas${v.una.includes(id) ? ' <b class="text-danger">¡RotaCartas!</b>' : ''}`, v.fase === 'jugando' ? v.deadline : null)}`;
   };
   /* Bingo: cartón propio, última balota grande, historial y botones de Línea / Bingo */
   const LET = 'BINGO';
@@ -259,7 +264,7 @@
   T.bingo = (v, k) => {
     const salio = new Set(v.cantadas.map(String)), marcas = new Set(v.marcas);
     const ult = v.ultima != null ? balota(v.ultima, v.modo) : null;
-    const cab = `<div class="jg-bola-w"><div class="jg-bola ${ult ? '' : 'vacia'}">${ult ? esc(String(ult)) : '?'}</div>
+    const cab = `<div class="jg-bola-w"><div class="jg-bola ${ult ? '' : 'vacia'}" ${ult ? `data-k="b${esc(String(v.ultima))}"` : ''}>${ult ? esc(String(ult)) : '?'}</div>
       <div class="small text-body-secondary">${v.cantadas.length} de ${v.total} · quedan ${v.quedan}</div>
       ${v.aviso ? `<div class="jg-aviso">${esc(v.aviso)}</div>` : v.linea ? `<div class="small mt-1">Línea: <b>${esc(quien(k, v.linea.id))}</b> · ahora va por el cartón lleno</div>` : '<div class="small mt-1">Primero: ¡Línea! (fila, columna o diagonal)</div>'}
       ${solo(k, btn('cantar', {}, `<i class="bi bi-megaphone me-1"></i>${v.cantadas.length ? 'Cantar la siguiente' : 'Cantar la primera'}`, 'btn-primary btn-lg mt-2', v.quedan ? '' : 'disabled'))}</div>`;

@@ -48,7 +48,7 @@ export async function diwilo(method, path, body) {
 // Cada persona tiene su propio frasco de cookies.
 export function client() {
   const jar = {};
-  return async (path, { method = 'GET', body, headers = {} } = {}) => {
+  const app = async (path, { method = 'GET', body, headers = {} } = {}) => {
     const res = await fetch(APP + path, {
       method, redirect: 'manual',
       headers: { 'content-type': 'application/json', ...(method !== 'GET' ? { 'x-app': '1' } : {}), cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; '), ...headers },
@@ -60,6 +60,8 @@ export function client() {
     try { data = JSON.parse(text); } catch { data = { text }; }
     return { status: res.status, data, headers: res.headers };
   };
+  app.cookie = () => Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');   // para abrir un WebSocket con la sesión
+  return app;
 }
 
 export const mcp = (token, body) => fetch(`${APP}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) })

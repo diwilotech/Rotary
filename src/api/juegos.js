@@ -1,18 +1,21 @@
 // Juegos del club: salas con código de 4 letras; cada socio juega desde su celular. El servidor manda en cada partida
-// (reglas, turnos, tiempos y lo secreto de cada quien); el celular consulta cada segundo y medio y solo recibe su vista.
+// (reglas, turnos, tiempos y lo secreto de cada quien). En vivo: el celular abre un WebSocket con la sala (src/lib/juegos/vivo.js)
+// y, cuando hay jugada, el servidor le avisa y él pide solo su vista; sin WebSocket vuelve a consultar cada segundo y medio.
 //   GET  /api/juegos/catalogo · GET /api/juegos/salas · POST /api/juegos/salas { juego } · POST /api/juegos/unirse { codigo }
-//   GET  /api/juegos/salas/:id?v=N   (si no cambió: { v } sin más)   · POST /api/juegos/salas/:id/iniciar | /accion { tipo, datos } | /salir | /cerrar
+//   GET  /api/juegos/salas/:id?v=N   (si no cambió: { v } sin más)   · GET /api/juegos/salas/:id/vivo (WebSocket de avisos)
+//     · POST /api/juegos/salas/:id/iniciar | /accion { tipo, datos } | /salir | /cerrar
 //   GET  /api/juegos/ranking?anio=2026 · GET /api/juegos/ranking-clubes?anio=&reto= · GET /api/juegos/retos
 //   Contenido (preguntas, palabras, frases, casillas): GET|POST /api/juegos/contenido · PATCH|DELETE /api/juegos/contenido/:id
 //     · PUT /api/juegos/contenido/ocultos { juego, clave, activo }. Cualquier socio añade; la presidencia ve TODO (sin autor),
 //     apaga, prende y borra. El distrito tiene lo mismo en /api/distrito/juegos/… y además los retos (ranking entre clubes).
-// Conexión: cada consulta del celular marca su «latido» (visto_at). Si quien creó la sala lleva 45 s sin conectarse, la sala
+// Conexión: cada consulta del celular marca su «latido» (visto_at; con WebSocket consulta al menos cada 20 s). Si quien creó la sala lleva 90 s sin conectarse, la sala
 // pasa al primer jugador conectado; al empezar solo cuentan los que están conectados. El celular guarda su sala y vuelve solo.
 import { json, readJson, HttpError } from '../lib/http.js';
 import { all, one, today } from '../lib/crud.js';
 import { notificarUsuarios, enSegundoPlano } from '../lib/push.js';
 import { socioDeSesion, socioDeSesionOError, anioRotarioDe, distritoDe, EN_DISTRITO, enDistrito, conSigla } from '../lib/rotaract.js';
 import { JUEGOS } from '../lib/juegos/index.js';
+import { avisar, conectar } from '../lib/juegos/vivo.js';
 import { TIPOS, tipoDe, listar, bancoActivo, opcionesDesde } from '../lib/juegos/banco.js';
 
 const MOD = 'juegos';
@@ -29,7 +32,7 @@ async function salaOr404(c, id, yo = null) {
   if (!s) throw new HttpError(404, 'Sala no encontrada');
   return s;
 }
-const VIVO = 20000, RELEVO = 45000;   // conectado si consultó hace menos de 20 s; relevo del anfitrión a los 45 s
+const VIVO = 45000, RELEVO = 90000;   // conectado si consultó hace menos de 45 s; relevo del anfitrión a los 90 s
 const conectado = (x, t = ahora()) => (x.visto_at || x.entro_at || 0) > t - VIVO;
 // Jugadores de la sala, también los invitados de otros clubes (con su club; su foto solo se ve desde su propio club)
 const jugadoresDe = (c, salaId) => all(c.env, `SELECT j.socio_id id, j.orden, j.rol, j.puntos, j.activo, j.visto_at, j.entro_at, s.nombre,
@@ -44,6 +47,7 @@ async function guardar(c, s, st) {
   const r = await c.env.DB.prepare('UPDATE ro_juego_salas SET datos = ?, version = version + 1, estado = ?, ganador_id = ?, updated_at = ? WHERE id = ? AND version = ?')
     .bind(JSON.stringify(st), terminada ? 'terminada' : 'jugando', terminada ? (st.fin?.ganador ?? null) : null, ahora(), s.id, s.version).run();
   if (!r.meta.changes) return false;
+  avisar(c, s.id, s.version + 1);
   if (terminada) await c.env.DB.batch(Object.entries(st.puntos || {}).map(([id, p]) => c.env.DB.prepare('UPDATE ro_juego_jugadores SET puntos = ? WHERE sala_id = ? AND socio_id = ?').bind(p, s.id, Number(id))));
   return true;
 }
@@ -113,6 +117,7 @@ export function routes(r) {
       c.env.DB.prepare('INSERT INTO ro_juego_jugadores (business_id, sala_id, socio_id, orden, rol, entro_at, visto_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(s.business_id, s.id, yo.id, n, rol, ahora(), ahora()),
       c.env.DB.prepare('UPDATE ro_juego_salas SET version = version + 1, updated_at = ? WHERE id = ?').bind(ahora(), s.id),
     ]);
+    avisar(c, s.id);
     return json(await vistaSala(c, await salaOr404(c, s.id, yo), yo));
   });
 
@@ -127,7 +132,7 @@ export function routes(r) {
       const anf = jug.find((x) => x.id === s.anfitrion_id);
       if (!anf || (anf.visto_at || anf.entro_at || 0) < t - RELEVO) {
         const nuevo = jug.find((x) => x.id !== s.anfitrion_id && conectado(x, t));
-        if (nuevo) { await c.env.DB.prepare('UPDATE ro_juego_salas SET anfitrion_id = ?, version = version + 1, updated_at = ? WHERE id = ? AND anfitrion_id = ?').bind(nuevo.id, t, s.id, s.anfitrion_id).run(); s = await salaOr404(c, s.id, yo); }
+        if (nuevo) { await c.env.DB.prepare('UPDATE ro_juego_salas SET anfitrion_id = ?, version = version + 1, updated_at = ? WHERE id = ? AND anfitrion_id = ?').bind(nuevo.id, t, s.id, s.anfitrion_id).run(); avisar(c, s.id); s = await salaOr404(c, s.id, yo); }
       }
     }
     // Tiempo de turno vencido (parqués, rotacartas): se aplica al consultar
@@ -135,6 +140,14 @@ export function routes(r) {
     if (s.estado === 'jugando' && m.vencido && s.datos) { const st = JSON.parse(s.datos); if (m.vencido(st, ahora()) && (await guardar(c, s, st))) s = await salaOr404(c, s.id, yo); }
     if (Number(c.url.searchParams.get('v')) === s.version) return json({ v: s.version, ahora: ahora() });
     return json(await vistaSala(c, s, yo));
+  });
+
+  // WebSocket de avisos de la sala (solo dice «hubo cambio»; la vista se pide por GET, con lo secreto de cada quien)
+  r.get('/api/juegos/salas/:id/vivo', `tenant:${MOD}`, async (c) => {
+    if (c.req.headers.get('upgrade') !== 'websocket') throw new HttpError(426, 'Se espera un WebSocket');
+    if (!c.env.SALAS) throw new HttpError(503, 'Juegos en vivo no disponibles');
+    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
+    return conectar(c.env, s.id, c.req);
   });
 
   r.post('/api/juegos/salas/:id/iniciar', `tenant:${MOD}`, async (c) => {
@@ -170,6 +183,7 @@ export function routes(r) {
     if (s.estado === 'espera') {
       if (s.anfitrion_id === yo.id) await c.env.DB.prepare("UPDATE ro_juego_salas SET estado = 'terminada', version = version + 1, updated_at = ? WHERE id = ?").bind(ahora(), s.id).run();
       else await c.env.DB.batch([c.env.DB.prepare('DELETE FROM ro_juego_jugadores WHERE sala_id = ? AND socio_id = ?').bind(s.id, yo.id), c.env.DB.prepare('UPDATE ro_juego_salas SET version = version + 1, updated_at = ? WHERE id = ?').bind(ahora(), s.id)]);
+      avisar(c, s.id);
     } else await c.env.DB.prepare('UPDATE ro_juego_jugadores SET activo = 0 WHERE sala_id = ? AND socio_id = ?').bind(s.id, yo.id).run();
     return json({ ok: true });
   });
@@ -178,6 +192,7 @@ export function routes(r) {
     const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
     if (s.anfitrion_id !== yo.id && !(s.business_id === c.businessId && ['owner', 'admin'].includes(c.role))) throw new HttpError(403, 'Solo quien creó la sala la cierra');
     await c.env.DB.prepare("UPDATE ro_juego_salas SET estado = 'terminada', version = version + 1, updated_at = ? WHERE id = ?").bind(ahora(), s.id).run();
+    avisar(c, s.id);
     return json({ ok: true });
   });
 

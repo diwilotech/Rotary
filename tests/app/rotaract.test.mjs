@@ -296,7 +296,14 @@ export default async function ({ check, newBusiness, newMember }) {
   const ini = (await A.app(`/api/juegos/salas/${sj.sala.id}/iniciar`, { method: 'POST', body: {} })).data;
   const turno = ini.juego.turno, yoA = ini.yo, otroCli = turno === yoA ? staff : A, mioCli = turno === yoA ? A : staff;
   const fueraTurno = await otroCli.app(`/api/juegos/salas/${sj.sala.id}/accion`, { method: 'POST', body: { tipo: 'marcar', datos: { c: 0 } } });
+  // En vivo: quien espera tiene un WebSocket con la sala y le llega el aviso apenas el otro juega; otro club no se conecta
+  const abrirWs = (cli) => new Promise((ok) => { const w = new WebSocket(`ws://localhost:8799/api/juegos/salas/${sj.sala.id}/vivo`, { headers: { cookie: cli.app.cookie() } });
+    const msgs = []; w.onmessage = (e) => msgs.push(String(e.data)); w.onopen = () => ok({ w, msgs, abierto: true }); w.onerror = () => ok({ w, msgs, abierto: false }); });
+  const wsOtro = await abrirWs(otroCli), wsB = await abrirWs(B);
   const bien = await mioCli.app(`/api/juegos/salas/${sj.sala.id}/accion`, { method: 'POST', body: { tipo: 'marcar', datos: { c: 4 } } });
+  for (let i = 0; i < 30 && !wsOtro.msgs.length; i++) await new Promise((r) => setTimeout(r, 100));
+  check('Juegos en vivo: al jugar, al otro celular le llega el aviso por WebSocket; otro club no se conecta', wsOtro.abierto && wsOtro.msgs.some((m) => JSON.parse(m).v === bien.data.v) && !wsB.abierto, `${wsOtro.abierto} ${wsOtro.msgs} ${wsB.abierto}`);
+  try { wsOtro.w.close(); wsB.w.close(); } catch (_) {}
   const sinCambio = (await A.app(`/api/juegos/salas/${sj.sala.id}?v=${bien.data.v}`)).data;
   check('Juegos: el servidor manda en los turnos y solo envía cambios', ini.sala.estado === 'jugando' && fueraTurno.status === 400 && bien.data.juego.tablero[4] && !sinCambio.jugadores, `${fueraTurno.status}`);
   const sd = (await A.app('/api/juegos/salas', { method: 'POST', body: { juego: 'domino' } })).data;
