@@ -713,8 +713,7 @@ export default async function ({ check, newBusiness, newMember }) {
   check('Juegos entre clubes: B no ve la sala de A (404) y C no la cierra (403)', (await B.app(`/api/juegos/salas/${si.sala.id}`)).status === 404 && (await C.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} })).status === 403);
   await A.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} });
 
-  const RED_ACTIVA = false;   // Red de clubes apagada por ahora (ver src/index.js)
-  if (RED_ACTIVA) { const socioA = await newMember(A.id, 'staff');   // un socio sin cargo (el `staff` de arriba ya pasó a la junta)
+  { const socioA = await newMember(A.id, 'staff');   // un socio sin cargo (el `staff` de arriba ya pasó a la junta)
   // Red de clubes: los clubes del distrito (de cualquier programa) se ven y se escriben; otro distrito no
   sql(`UPDATE ro_club_config SET programa = 'rotary' WHERE business_id = '${C.id}'`);
   sql(`INSERT OR IGNORE INTO ro_club_config (business_id, programa) VALUES ('${C.id}', 'rotary')`);

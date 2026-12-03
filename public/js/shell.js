@@ -24,8 +24,6 @@
     { id: 'cobros-distrito', nombre: 'Cobros', icono: 'bi-cash-stack', ruta: '/staff/cobros-distrito.html' }, { id: 'equipo-distrito', nombre: 'Equipo distrital', icono: 'bi-people', ruta: '/staff/equipo-distrito.html' },
     { id: 'clubes-distrito', nombre: 'Para los clubes', icono: 'bi-sliders', ruta: '/staff/clubes-distrito.html' }, { id: 'juegos-distrito', nombre: 'Juegos', icono: 'bi-controller', ruta: '/staff/juegos-distrito.html' }];
   const BASE_START = [{ id: 'inicio', nombre: 'Inicio', icono: 'bi-house', ruta: '/staff/' }, { id: 'lotuyo', nombre: 'Lo tuyo', icono: 'bi-person-heart', ruta: '/staff/lotuyo.html' }];
-  // Red de clubes: apagada por ahora. Para volver a mostrarla, añadir aquí
-  // { id: 'red', nombre: 'Red de clubes', icono: 'bi-share', ruta: '/staff/red.html' }, 'red' a la lista de abajo y redApi en src/index.js.
   const BASE_END = [
     { id: 'equipo', nombre: 'Equipo', icono: 'bi-people', ruta: '/staff/equipo.html' },
   ];

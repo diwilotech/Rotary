@@ -91,7 +91,7 @@ async function marcarLeido(c, d, canal, id) {
 }
 
 export function routes(r) {
-  r.get('/api/red/clubes', 'tenant', async (c) => {
+  r.get('/api/red/clubes', 'tenant:red', async (c) => {
     const d = await red(c);
     const [clubes, socios, proys, pres] = await Promise.all([
       all(c.env, `${CLUBES_SQL} ORDER BY b.name`, DEF(c.env), d.codigo),
@@ -106,14 +106,14 @@ export function routes(r) {
         presidencia: por(pres, b.id)?.nombre || null, mio: b.id === c.businessId })) });
   });
 
-  r.get('/api/red/clubes/:id/logo', 'tenant', async (c) => {
+  r.get('/api/red/clubes/:id/logo', 'tenant:red', async (c) => {
     const d = await red(c), b = await clubDeRed(c, d, c.params.id);
     const obj = b.logo_key && c.env.FILES ? await c.env.FILES.get(b.logo_key) : null;
     if (!obj) throw new HttpError(404, 'Sin logo');
     return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType || 'image/png', 'cache-control': 'private, max-age=3600' } });
   });
 
-  r.get('/api/red/clubes/:id', 'tenant', async (c) => {
+  r.get('/api/red/clubes/:id', 'tenant:red', async (c) => {
     const d = await red(c), b = await clubDeRed(c, d, c.params.id), mio = b.id === c.businessId, hoy = today();
     const [junta, cifras, proyectos, agenda, ocultos] = await Promise.all([
       all(c.env, "SELECT nombre, cargo, cargo2 FROM ro_socios WHERE business_id = ? AND estado = 'activo' AND ((cargo IS NOT NULL AND cargo NOT IN ('', 'Socio', 'Socia')) OR cargo2 IS NOT NULL)", b.id),
@@ -136,7 +136,7 @@ export function routes(r) {
       puede_escribir: !mio && JUNTA.includes(c.role), canal: mio ? null : canalCC(c.businessId, b.id) });
   });
 
-  r.put('/api/red/perfil', 'manager', async (c) => {
+  r.put('/api/red/perfil', 'manager:red', async (c) => {
     const b = await readJson(c.req), t = (v, n) => (v == null || v === '' ? null : String(v).trim().slice(0, n));
     const p = { descripcion: t(b.descripcion, 1200), fundado: t(b.fundado, 10), lugar: t(b.lugar, 160), reunion: t(b.reunion, 160), instagram: t(b.instagram, 80)?.replace(/^@/, '') || null };
     await c.env.DB.prepare('INSERT INTO ro_club_config (business_id, perfil, updated_at) VALUES (?, ?, ?) ON CONFLICT(business_id) DO UPDATE SET perfil = excluded.perfil, updated_at = excluded.updated_at')
@@ -144,7 +144,7 @@ export function routes(r) {
     return json({ ok: true, perfil: p });
   });
 
-  r.post('/api/red/ocultar', 'manager', async (c) => {
+  r.post('/api/red/ocultar', 'manager:red', async (c) => {
     const b = await readJson(c.req), tipo = b.tipo === 'reunion' ? 'reunion' : b.tipo === 'proyecto' ? 'proyecto' : null, id = Number(b.id) || 0;
     if (!tipo || !id) throw new HttpError(400, 'Elige qué ocultar');
     const tabla = tipo === 'proyecto' ? 'ro_proyectos' : 'ro_reuniones';
@@ -154,7 +154,7 @@ export function routes(r) {
     return json({ ok: true, oculto: !!b.oculto });
   });
 
-  r.get('/api/red/actividad', 'tenant', async (c) => {
+  r.get('/api/red/actividad', 'tenant:red', async (c) => {
     const d = await red(c), hoy = today(), en45 = new Date(Date.parse(hoy) + 45 * 864e5).toISOString().slice(0, 10), hace120 = new Date(Date.parse(hoy) - 120 * 864e5).toISOString().slice(0, 10);
     const NO_OC = (t, al) => `NOT EXISTS (SELECT 1 FROM ro_red_ocultos o WHERE o.business_id = ${al}.business_id AND o.tipo = '${t}' AND o.ref_id = ${al}.id)`;
     const [clubes, proximas, hechos] = await Promise.all([
@@ -171,7 +171,7 @@ export function routes(r) {
       hechos: hechos.map(({ foto_url: f, ...x }) => ({ ...x, foto: fotoPublica(f), club: club[x.business_id] })) });
   });
 
-  r.post('/api/red/unirme/:id', 'manager', async (c) => {
+  r.post('/api/red/unirme/:id', 'manager:red', async (c) => {
     const d = await red(c);
     const x = await one(c.env, `SELECT r.id, r.business_id, r.titulo, r.fecha, r.hora_ini, r.tipo FROM ro_reuniones r WHERE r.id = ? AND r.tipo IN ('obra', 'evento') AND r.${EN_RED}`, Number(c.params.id) || 0, DEF(c.env), d.codigo);
     if (!x) throw new HttpError(404, 'Actividad no encontrada');
@@ -183,7 +183,7 @@ export function routes(r) {
     return json({ ok: true, canal });
   });
 
-  r.get('/api/red/chats', 'tenant', async (c) => {
+  r.get('/api/red/chats', 'tenant:red', async (c) => {
     const d = await red(c), yo = c.session.user_id, out = [];
     const ultimo = (canal) => one(c.env, 'SELECT id, autor, texto, created_at, business_id FROM ro_red_mensajes WHERE canal = ? AND codigo = ? ORDER BY id DESC LIMIT 1', canal, d.codigo);
     const noLeidos = async (canal) => (await one(c.env, `SELECT COUNT(*) n FROM ro_red_mensajes WHERE canal = ? AND codigo = ? AND user_id <> ? AND id > COALESCE((SELECT ultimo_id FROM ro_red_leidos WHERE user_id = ? AND canal = ? AND codigo = ?), 0)`, canal, d.codigo, yo, yo, canal, d.codigo))?.n || 0;
@@ -200,7 +200,7 @@ export function routes(r) {
     return json({ rows: out, presidencia: c.role === 'owner', junta: JUNTA.includes(c.role), mio: c.businessId });
   });
 
-  r.get('/api/red/chats/:canal', 'tenant', async (c) => {
+  r.get('/api/red/chats/:canal', 'tenant:red', async (c) => {
     const d = await red(c), ch = await canalOk(c, d, decodeURIComponent(c.params.canal)), desde = Number(c.url.searchParams.get('desde')) || 0;
     const rows = desde
       ? await all(c.env, 'SELECT * FROM ro_red_mensajes WHERE canal = ? AND codigo = ? AND id > ? ORDER BY id LIMIT 200', ch.canal, d.codigo, desde)
@@ -212,7 +212,7 @@ export function routes(r) {
       rows: rows.map((m) => ({ id: m.id, autor: m.autor, cargo: m.cargo, texto: m.texto, created_at: m.created_at, club: clubes[m.business_id] || 'Distrito', mio: m.user_id === c.session.user_id, mi_club: m.business_id === c.businessId })) });
   });
 
-  r.post('/api/red/chats/:canal', 'tenant', async (c) => {
+  r.post('/api/red/chats/:canal', 'tenant:red', async (c) => {
     const d = await red(c), ch = await canalOk(c, d, decodeURIComponent(c.params.canal));
     const id = await escribir(c, d, ch, (await readJson(c.req)).texto);
     return json({ ok: true, id });

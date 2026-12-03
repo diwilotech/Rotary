@@ -234,6 +234,28 @@
         "ro_juego_salas",
         "ro_juego_jugadores"
       ]
+    },
+    {
+      "id": "red",
+      "nombre": "Red de clubes",
+      "descripcion": "Directorio y perfil de los clubes del distrito, su actividad, canal de presidentes y chat club a club",
+      "icono": "bi-share",
+      "menu": {
+        "ruta": "/staff/red.html",
+        "orden": 90
+      },
+      "permisos": {
+        "ver": "staff",
+        "configurar": "admin"
+      },
+      "widgets": [],
+      "depende_de": [],
+      "tipo": "propio",
+      "tablas": [
+        "ro_red_ocultos",
+        "ro_red_mensajes",
+        "ro_red_leidos"
+      ]
     }
   ]
 }
