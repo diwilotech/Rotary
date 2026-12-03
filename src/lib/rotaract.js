@@ -66,12 +66,17 @@ export async function cartera(c, socioId = null) {
     all(c.env, 'SELECT mes, monto, vence FROM ro_periodos WHERE business_id = ? AND mes <= ? ORDER BY mes', c.businessId, mesHoy),
     all(c.env, `SELECT socio_id, SUM(monto) total, MAX(fecha) ultimo FROM ro_pagos WHERE business_id = ? AND estado = 'verificado' GROUP BY socio_id`, c.businessId),
   ]);
+  return carteraFilas(socios, periodos, pagos, hoy);
+}
+// Cálculo de la cartera sin consultas (lo usa también el tablero del distrito con los datos de todos los clubes a la vez)
+export function carteraFilas(socios, periodos, pagos, hoy = today()) {
+  const porSocio = new Map(pagos.map((x) => [x.socio_id, x]));
   return socios.map((s) => {
     const desde = inicioCobro(s);
     const debidos = periodos.filter((p) => !desde || p.mes >= desde);
     const esperado = debidos.reduce((t, p) => t + p.monto, 0);
     const vencido = debidos.filter((p) => (p.vence || `${p.mes}-28`) < hoy).reduce((t, p) => t + p.monto, 0);
-    const pg = pagos.find((x) => x.socio_id === s.id);
+    const pg = porSocio.get(s.id);
     const pagado = pg?.total || 0, saldo = Math.max(0, esperado - pagado);
     const estado = pagado >= esperado ? (pagado > esperado ? 'adelantado' : 'al_dia') : pagado >= vencido ? 'por_vencer' : 'debe';
     return { socio_id: s.id, nombre: s.nombre, cargo: s.cargo, telefono: s.telefono || null, tipo: s.tipo_membresia, fecha_ingreso: s.fecha_ingreso, activado_at: s.activado_at, desde: debidos[0]?.mes || null, foto: s.foto_key || s.foto_url ? `/api/socios/foto/${s.id}` : null, esperado, pagado, saldo, a_favor: Math.max(0, pagado - esperado), vencido: Math.max(0, vencido - pagado), estado, ultimo_pago: pg?.ultimo || null, periodos: debidos.length };
@@ -227,7 +232,10 @@ export async function obligacionesClub(env, bid, { anio = null } = {}) {
     all(env, "SELECT distrital_id, fecha, monto FROM ro_movimientos WHERE business_id = ? AND distrital_id IS NOT NULL AND tipo = 'egreso'", bid),
     all(env, 'SELECT cuota_id, cuotas, pct FROM ro_cuota_plan_club WHERE club_id = ?', bid),
   ]);
-  const hoy = today();
+  return obligacionesFilas(cuotas, n, pagos, planes, bid);
+}
+// Cálculo de las cuotas distritales de un club sin consultas (el tablero del distrito lo usa con todos los clubes a la vez)
+export function obligacionesFilas(cuotas, n, pagos, planes, bid, hoy = today()) {
   return cuotas.map(({ descuentos, pago, socios_corte: corte, ...q }) => {
     const sn = sociosCorte(corte, bid, n), base = q.tipo === 'por_club' ? q.valor_socio : q.valor_socio * sn;
     const c = cobroCuota({ ...q, descuentos }, base, pagos.filter((p) => p.distrital_id === q.id), planes.find((p) => p.cuota_id === q.id) || null, hoy);

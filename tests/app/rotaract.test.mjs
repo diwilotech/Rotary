@@ -342,6 +342,10 @@ export default async function ({ check, newBusiness, newMember }) {
   await A.app('/api/socios/club', { method: 'PUT', body: { programa: 'rotaract' } });
   const tab2 = (await D.app('/api/distrito/tablero')).data, ka = tab2.clubes.find((k) => k.id === A.id);
   check('Distrito: avance del club (semáforo) y lo que le falta', ka?.programa === 'rotaract' && ka.avance >= 0 && ka.avance <= 100 && Array.isArray(ka.falta), JSON.stringify(ka));
+  { const det = (await D.app(`/api/distrito/clubes/${A.id}`)).data, carA = (await A.app('/api/cuotas/cartera')).data.rows, oblA = det.obligaciones.filter((o) => o.anio === tab2.anio);
+    check('Distrito: el tablero (todos los clubes en pocas consultas) da las mismas cifras que el club por separado', ka.caja_menor === det.saldos.menor && ka.caja_mayor === det.saldos.mayor
+      && ka.cuotas_socios === carA.length && ka.cuotas_al_dia === carA.filter((x) => x.estado !== 'debe').length
+      && ka.distrital_total === oblA.reduce((t, o) => t + o.total, 0) && ka.distrital_pagado === oblA.reduce((t, o) => t + Math.min(o.pagado, o.total), 0), JSON.stringify([ka, det.saldos, carA.length, oblA.map((o) => [o.total, o.pagado])])); }
   const so = await D.app('/api/distrito/solicitudes', { method: 'POST', body: { nombre: 'Interact Club Prueba', programa: 'interact', presidente: 'Ana' } });
   check('Distrito: solicita un club nuevo (sale por WhatsApp a Diwilo) y un club no puede', so.status === 201 && so.data.whatsapp.startsWith('https://wa.me/') && (await D.app('/api/distrito/solicitudes')).data.rows.some((x) => x.id === so.data.id)
     && (await A.app('/api/distrito/solicitudes', { method: 'POST', body: { nombre: 'x' } })).status === 403);

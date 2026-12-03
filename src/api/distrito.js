@@ -9,7 +9,7 @@ import { json, readJson, HttpError } from '../lib/http.js';
 import { all, one, today, cast } from '../lib/crud.js';
 import { audit } from '../lib/audit.js';
 import { cobroCuota, limpiarDescuentos, limpiarPago, pagoPublico, sociosCorte, limpiarCorte } from '../lib/cobros.js';
-import { PAGA_CUOTA, EN_DISTRITO, enDistrito, ORDEN_DIA, ordenDelDia, distritoDe, clubesDelDistrito, anioRotarioDe, mesesDelAnio, obligacionesClub, saldos, cartera, cargoOrden, cargosDe, CARGOS_SUGERIDOS, DESC_CARGOS, logoHorizontal, PROGRAMAS } from '../lib/rotaract.js';
+import { PAGA_CUOTA, EN_DISTRITO, enDistrito, ORDEN_DIA, ordenDelDia, distritoDe, clubesDelDistrito, anioRotarioDe, mesesDelAnio, obligacionesClub, obligacionesFilas, saldos, carteraFilas, cargoOrden, cargosDe, CARGOS_SUGERIDOS, DESC_CARGOS, logoHorizontal, PROGRAMAS } from '../lib/rotaract.js';
 
 export async function distritoOError(c) {
   const d = await distritoDe(c.env, c.businessId);
@@ -52,10 +52,27 @@ export function routes(r) {
       all(c.env, `SELECT COALESCE(categoria, 'Sin categoría') categoria, SUM(monto) total FROM ro_movimientos WHERE ${EN_DISTRITO} AND tipo = 'egreso' AND traslado IS NULL AND fecha >= ? AND fecha < ? GROUP BY categoria ORDER BY total DESC LIMIT 10`, ...P, ...rango),
       all(c.env, `SELECT substr(fecha, 1, 7) mes, SUM(tipo = 'reunion') reuniones, SUM(tipo = 'evento') eventos FROM ro_reuniones WHERE ${EN_DISTRITO} AND fecha >= ? AND fecha < ? AND estado <> 'cancelada' GROUP BY mes`, ...P, ...rango),
     ]) : [[], [], [], [], [], []];
+    // Saldos, cartera de cuotas y cuota distrital de TODOS los clubes con 7 consultas (antes eran ~10 por club)
+    const hoy = today();
+    const [salT, socT, perT, pagT, cuotasD, movD, planT] = ids.length ? await Promise.all([
+      all(c.env, `SELECT business_id, caja, SUM(CASE WHEN tipo = 'ingreso' THEN monto ELSE -monto END) saldo FROM ro_movimientos WHERE ${EN_DISTRITO} GROUP BY business_id, caja`, ...P),
+      all(c.env, `SELECT business_id, id, tipo_membresia, estado, fecha_ingreso, activado_at FROM ro_socios WHERE ${EN_DISTRITO} AND ${PAGA_CUOTA}`, ...P),
+      all(c.env, `SELECT business_id, mes, monto, vence FROM ro_periodos WHERE ${EN_DISTRITO} AND mes <= ? ORDER BY mes`, ...P, hoy.slice(0, 7)),
+      all(c.env, `SELECT business_id, socio_id, SUM(monto) total, MAX(fecha) ultimo FROM ro_pagos WHERE ${EN_DISTRITO} AND estado = 'verificado' GROUP BY business_id, socio_id`, ...P),
+      all(c.env, 'SELECT id, nombre, tipo, valor_socio, vence, anio, notas, descuentos, pago, socios_corte FROM ro_cuota_distrital WHERE distrito = ? AND anio = ? ORDER BY vence', d.clave, anio),
+      all(c.env, `SELECT business_id, distrital_id, fecha, monto FROM ro_movimientos WHERE ${EN_DISTRITO} AND distrital_id IS NOT NULL AND tipo = 'egreso'`, ...P),
+      all(c.env, `SELECT club_id, cuota_id, cuotas, pct FROM ro_cuota_plan_club WHERE ${EN_DISTRITO.replace('business_id IN', 'club_id IN')}`, ...P),
+    ]) : [[], [], [], [], [], [], []];
+    const grupo = (l, k = 'business_id') => { const m = new Map(); for (const x of l) { if (!m.has(x[k])) m.set(x[k], []); m.get(x[k]).push(x); } return m; };
+    const porId = (l) => new Map(l.map((x) => [x.business_id, x]));
+    const socM = porId(soc), asisM = porId(asis), proyM = porId(proy);
+    const salM = grupo(salT), socG = grupo(socT), perG = grupo(perT), pagG = grupo(pagT), movG = grupo(movD), planG = grupo(planT, 'club_id');
     const filas = [];
     for (const k of clubes) {
-      const s = soc.find((x) => x.business_id === k.id) || {}, a = asis.find((x) => x.business_id === k.id), p = proy.find((x) => x.business_id === k.id) || {};
-      const [sal, car, obl] = await Promise.all([saldos(c.env, k.id), cartera({ env: c.env, businessId: k.id }), obligacionesClub(c.env, k.id, { anio })]);
+      const s = socM.get(k.id) || {}, a = asisM.get(k.id), p = proyM.get(k.id) || {};
+      const sl = salM.get(k.id) || [], sal = { menor: sl.find((x) => x.caja === 'menor')?.saldo || 0, mayor: sl.find((x) => x.caja === 'mayor')?.saldo || 0 };
+      const sociosK = socG.get(k.id) || [], car = carteraFilas(sociosK, perG.get(k.id) || [], pagG.get(k.id) || [], hoy);
+      const obl = obligacionesFilas(cuotasD, sociosK.length, movG.get(k.id) || [], planG.get(k.id) || [], k.id, hoy);
       // Avance del club (semáforo): cuánto cumple de lo básico; `falta` dice qué le falta
       const cum = [], falta = [], mide = (ok, total, txt) => { if (!total) return; cum.push(ok / total); if (ok < total) falta.push(txt(total - ok)); };
       mide(s.activados || 0, s.activos || 0, (n) => `${n} socio${n > 1 ? 's' : ''} sin activar`);
