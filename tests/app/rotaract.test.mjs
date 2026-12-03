@@ -346,6 +346,9 @@ export default async function ({ check, newBusiness, newMember }) {
     check('Distrito: el tablero (todos los clubes en pocas consultas) da las mismas cifras que el club por separado', ka.caja_menor === det.saldos.menor && ka.caja_mayor === det.saldos.mayor
       && ka.cuotas_socios === carA.length && ka.cuotas_al_dia === carA.filter((x) => x.estado !== 'debe').length
       && ka.distrital_total === oblA.reduce((t, o) => t + o.total, 0) && ka.distrital_pagado === oblA.reduce((t, o) => t + Math.min(o.pagado, o.total), 0), JSON.stringify([ka, det.saldos, carA.length, oblA.map((o) => [o.total, o.pagado])])); }
+    const sm = (await D.app('/api/distrito/semanas')).data, sm2 = (await D.app('/api/distrito/semanas')).data, fA = sm.clubes?.find((k) => k.id === A.id);
+    check('Distrito: foto semanal (lunes) con las mismas cifras del tablero y su evolución; un club no la ve (403)', sm.foto && new Date(`${sm.semana}T12:00:00Z`).getUTCDay() === 1 && fA?.socios === ka.socios && fA.avance === ka.avance
+      && sm.totales.clubes === sm.clubes.length && sm.semanas.at(-1)?.semana === sm.semana && sm2.semanas.length === sm.semanas.length && (await A.app('/api/distrito/semanas')).status === 403, JSON.stringify([sm.semana, fA, sm.semanas]).slice(0, 400));
   const so = await D.app('/api/distrito/solicitudes', { method: 'POST', body: { nombre: 'Interact Club Prueba', programa: 'interact', presidente: 'Ana' } });
   check('Distrito: solicita un club nuevo (sale por WhatsApp a Diwilo) y un club no puede', so.status === 201 && so.data.whatsapp.startsWith('https://wa.me/') && (await D.app('/api/distrito/solicitudes')).data.rows.some((x) => x.id === so.data.id)
     && (await A.app('/api/distrito/solicitudes', { method: 'POST', body: { nombre: 'x' } })).status === 403);

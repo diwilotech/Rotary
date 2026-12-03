@@ -42,7 +42,7 @@ DW.ready.then(async (me) => {
   const semaforo = (n) => (n >= 75 ? ['#198754', 'Va bien'] : n >= 50 ? ['#e0a800', 'Atención'] : ['#dc3545', 'Necesita apoyo']);
   function pintarClubes() {
     const hay = [...new Set(t.clubes.map((k) => k.programa))], lista = t.clubes.filter((k) => !prog || k.programa === prog).sort((a, b) => a.avance - b.avance);
-    view.innerHTML = `<div class="dw-grid dw-grid--kpi mb-3" data-k></div><div data-sol></div>${hay.length > 1 ? `<div class="d-flex flex-wrap gap-2 mb-3">${[['', 'Todos'], ...hay.map((p) => [p, PROG[p] || p])].map(([p, l]) => `<button type="button" class="btn btn-sm rounded-pill ${p === prog ? 'btn-primary' : 'btn-outline-secondary'}" data-prog="${p}">${esc(l)} <span class="opacity-75">${p ? t.clubes.filter((k) => k.programa === p).length : t.clubes.length}</span></button>`).join('')}</div>` : ''}${lista.length ? `<div class="ro-dclubs">${lista.map((k) => { const [col, txt] = semaforo(k.avance); return `<button type="button" class="ro-dclub" data-club="${esc(k.id)}" style="border-top:4px solid ${col}">
+    view.innerHTML = `${deCuando()}<div class="dw-grid dw-grid--kpi mb-3" data-k></div><div data-sol></div>${hay.length > 1 ? `<div class="d-flex flex-wrap gap-2 mb-3">${[['', 'Todos'], ...hay.map((p) => [p, PROG[p] || p])].map(([p, l]) => `<button type="button" class="btn btn-sm rounded-pill ${p === prog ? 'btn-primary' : 'btn-outline-secondary'}" data-prog="${p}">${esc(l)} <span class="opacity-75">${p ? t.clubes.filter((k) => k.programa === p).length : t.clubes.length}</span></button>`).join('')}</div>` : ''}${lista.length ? `<div class="ro-dclubs">${lista.map((k) => { const [col, txt] = semaforo(k.avance); return `<button type="button" class="ro-dclub" data-club="${esc(k.id)}" style="border-top:4px solid ${col}">
         <img class="ro-dlogo" src="/api/distrito/clubes/${encodeURIComponent(k.id)}/logo" alt="Logo de ${esc(k.nombre)}" loading="lazy">
         <div class="d-flex align-items-center gap-2"><span class="flex-grow-1 text-truncate"><b>${esc(k.nombre)}</b><span class="d-block small text-body-secondary">${esc(PROG[k.programa] || '')}</span></span><i class="bi bi-chevron-right"></i></div>
         <div class="d-flex align-items-center gap-2 mt-2"><span class="small fw-semibold" style="color:${col}">${txt} · ${k.avance}%</span></div>${C.meter(k.avance, 100)}${k.falta.length ? `<div class="small text-body-secondary mt-1">Le falta: ${esc(k.falta.join(' · '))}</div>` : ''}
@@ -76,9 +76,32 @@ DW.ready.then(async (me) => {
     try { const r = await api('/api/distrito/solicitudes', { method: 'POST', body: out }); window.open(r.whatsapp, '_blank', 'noopener'); toast('Solicitud guardada: envíala por WhatsApp a Diwilo'); pintarClubes(); } catch (x) { toast(x.message, false); }
   }
 
+  function evolucion() {
+    const ss = foto?.semanas || [];
+    if (ss.length < 2) return `<div class="dw-card mb-3 small text-body-secondary"><i class="bi bi-graph-up me-1"></i>La evolución semana a semana aparece desde la segunda semana: cada semana se guarda una foto de los clubes.</div>`;
+    return `<div class="ro-h">Evolución semana a semana</div><div class="row g-3 mb-3">
+      <div class="col-lg-6"><div class="dw-card h-100"><div class="ro-h mt-0">Socios activos y activados</div><div data-e1></div></div></div>
+      <div class="col-lg-6"><div class="dw-card h-100"><div class="ro-h mt-0">Asistencia y avance promedio (%)</div><div data-e2></div></div></div>
+      <div class="col-lg-6"><div class="dw-card h-100"><div class="ro-h mt-0">Cuota distrital pagada</div><div data-e3></div></div></div>
+      <div class="col-lg-6"><div class="dw-card h-100"><div class="ro-h mt-0">Beneficiados y horas de servicio</div><div data-e4></div></div></div></div>`;
+  }
+  function pintarEvolucion() {
+    const ss = foto?.semanas || [], el = (k) => view.querySelector(`[data-e${k}]`), lab = (x) => diaCorto(x.semana);
+    if (ss.length < 2 || !el(1)) return;
+    C.bars(el(1), ss.map((x) => ({ label: lab(x), a: x.socios, b: x.activados })), { la: 'Socios', lb: 'Activados', fmt: C.num });
+    C.bars(el(2), ss.map((x) => ({ label: lab(x), a: x.asistencia || 0, b: x.avance || 0 })), { la: 'Asistencia', lb: 'Avance', fmt: (n) => `${n}%` });
+    C.bars(el(3), ss.map((x) => ({ label: lab(x), a: x.distrital_pagado, b: x.distrital_total })), { la: 'Pagado', lb: 'Total' });
+    C.bars(el(4), ss.map((x) => ({ label: lab(x), a: x.beneficiados, b: x.horas })), { la: 'Beneficiados', lb: 'Horas', fmt: C.num, separate: true });
+  }
   function pintarAnio() {
+    if (t.foto) {
+      view.innerHTML = `<div class="dw-card mb-3 d-flex align-items-center gap-2 flex-wrap"><b>Año rotario ${esc(t.nombre_anio)}</b><span class="small text-body-secondary">todos los clubes</span>${selAnio()}</div>${evolucion()}
+        <div class="dw-card text-center"><p class="small text-body-secondary mb-2">Ingresos, egresos, cuotas, reuniones e inversión de los clubes mes a mes (se calculan en el momento).</p><button type="button" class="btn btn-primary" data-vivo><i class="bi bi-bar-chart me-1"></i>Ver mes a mes</button></div>`;
+      return pintarEvolucion();
+    }
     const sum = (k) => t.meses.reduce((s, m) => s + m[k], 0);
     view.innerHTML = `<div class="dw-card mb-3 d-flex align-items-center gap-2"><b>Año rotario ${esc(t.nombre_anio)}</b><span class="small text-body-secondary">julio a junio · todos los clubes</span>${selAnio()}</div>
+      ${deCuando()}${foto && anio === foto.anio ? evolucion() : ''}<div class="ro-h">Mes a mes</div>
       <div class="row g-3">
         <div class="col-lg-6"><div class="dw-card h-100"><div class="ro-h mt-0">Ingresos y egresos de los clubes</div><div data-g1></div><div class="small text-body-secondary mt-1">Año: +${C.money(sum('ingresos'))} · −${C.money(sum('egresos'))}</div></div></div>
         <div class="col-lg-6"><div class="dw-card h-100"><div class="ro-h mt-0">Cuotas de socios recaudadas y cuota distrital pagada</div><div data-g2></div></div></div>
@@ -91,6 +114,7 @@ DW.ready.then(async (me) => {
     C.bars(view.querySelector('[data-g2]'), t.meses.map((m) => ({ label: corto(m.mes), a: m.cuotas, b: m.distrital })), { la: 'Cuotas de socios', lb: 'Cuota distrital', separate: true });
     C.bars(view.querySelector('[data-g3]'), t.meses.map((m) => ({ label: corto(m.mes), a: m.reuniones, b: m.eventos })), { la: 'Reuniones', lb: 'Eventos', fmt: C.num });
     C.rank(view.querySelector('[data-g4]'), t.categorias.map((x) => ({ k: x.categoria, n: x.total })), C.money);
+    pintarEvolucion();
     if (!t.categorias.length) view.querySelector('[data-g4]').innerHTML = '<p class="small text-body-secondary mb-0">Sin inversiones registrados este año.</p>';
   }
 
@@ -950,7 +974,18 @@ DW.ready.then(async (me) => {
     if (tab === 'myrotary') return pintarMyRotary();
     return tab === 'anio' ? pintarAnio() : pintarClubes();
   }
-  async function cargar() { t = await api(`/api/distrito/tablero${anio ? `?anio=${anio}` : ''}`); anio = t.anio; pintar(); }
+  // El tablero abre con la foto semanal (ya guardada: no calcula nada). Las cifras de hoy (o de otro año) solo si se piden.
+  let foto = null;
+  async function cargar(vivo = false) {
+    if (!vivo && (!anio || anio === foto?.anio)) { t = foto = foto || await api('/api/distrito/semanas?n=16'); }
+    else t = await api(`/api/distrito/tablero${anio ? `?anio=${anio}` : ''}`);
+    anio = t.anio; pintar();
+  }
+  const diaCorto = (iso) => `${+iso.slice(8, 10)} ${corto(iso).toLowerCase()}`;
+  // Aviso arriba: de cuándo son las cifras y cómo pedir las de hoy
+  const deCuando = () => (t.foto
+    ? `<div class="ro-nota mb-3 align-items-center"><i class="bi bi-camera"></i><span class="flex-grow-1">Cifras de la semana del <b>${diaCorto(t.semana)}</b> (se guardan una vez por semana).</span><button type="button" class="btn btn-sm btn-light" data-vivo><i class="bi bi-arrow-clockwise me-1"></i>Ver cifras de hoy</button></div>`
+    : foto && anio === foto.anio ? '<div class="ro-nota mb-3 align-items-center"><i class="bi bi-lightning-charge"></i><span class="flex-grow-1">Cifras de <b>hoy</b>, calculadas ahora.</span><button type="button" class="btn btn-sm btn-light" data-foto>Volver a la semana</button></div>' : '');
 
   document.head.insertAdjacentHTML('beforeend', `<style>.ro-cclub{padding:10px 12px;border:1px solid var(--bs-border-color);border-left:5px solid var(--c);border-radius:12px;background:var(--bs-body-bg)}
     .ro-cops{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}.ro-cops span{display:flex;flex-direction:column;padding:5px 8px;border-radius:10px;border:1px solid var(--bs-border-color);font-size:.78rem;opacity:.7}.ro-cops span.on{opacity:1;border:2px solid var(--oc);background:color-mix(in srgb,var(--oc) 10%,transparent)}.ro-cops b{font-variant-numeric:tabular-nums;font-size:.9rem}
@@ -986,6 +1021,8 @@ DW.ready.then(async (me) => {
     .ro-pstats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}.ro-pstats span{display:flex;flex-direction:column;font-size:.72rem;color:var(--bs-secondary-color);background:rgba(var(--dw-p-rgb),.05);border-radius:10px;padding:6px 2px}.ro-pstats b{font-size:1.05rem;color:var(--bs-body-color)}</style>`);
   view.addEventListener('click', (e) => {
     const y = e.target.closest('[data-ay]'); if (y) { anio += Number(y.dataset.ay); return cargar(); }
+    if (e.target.closest('[data-vivo]')) return cargar(true);
+    if (e.target.closest('[data-foto]')) { anio = foto.anio; return cargar(); }
     const pg = e.target.closest('[data-prog]'); if (pg) { prog = pg.dataset.prog; pintarClubes(); return; }
     const k = e.target.closest('[data-club]'); if (k) detalle(k.dataset.club);
   });
@@ -993,7 +1030,7 @@ DW.ready.then(async (me) => {
   const ini = /^#(formato|envio)=(\w+)$/.exec(location.hash);   // enlace directo a una solicitud o a un formato
   if (!ini) { await cargar(); if (hClub && t.clubes.some((x) => x.id === hClub[1])) await detalle(hClub[1]); }
   else {
-    t = await api('/api/distrito/tablero'); anio = t.anio;
+    t = foto = await api('/api/distrito/semanas?n=16'); anio = t.anio;
     if (ini[1] === 'envio') await verEnvio(Number(ini[2]));
     else if (M) { fmt = await api('/api/distrito/formatos'); await editarFormato(fmt.rows.find((x) => x.id === Number(ini[2])) || null); } else pintar();
   }
