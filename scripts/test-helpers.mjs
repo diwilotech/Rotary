@@ -21,6 +21,9 @@ export async function startApp() {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
   const dbName = pkg.scripts['db:migrate:local'].match(/apply (\S+)/)[1]; // el nombre de la base D1, no el del paquete
   execSync(`npx wrangler d1 execute ${dbName} --local --persist-to .wrangler/state --command "DELETE FROM auth_throttle"`, { stdio: 'ignore' });
+  // Cada corrida crea negocios nuevos en la base local; sin esto se acumulan por miles en el mismo distrito, el tablero
+  // tarda segundos y el servidor local se cae a mitad de las pruebas. Se archivan los de corridas pasadas (más de 2 horas).
+  execSync(`npx wrangler d1 execute ${dbName} --local --persist-to .wrangler/state --command "UPDATE businesses SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE archived_at IS NULL AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 hours')"`, { stdio: 'ignore' });
   // Si la app usa módulos centrales, levanta también «Diwilo Modulos» (carpeta hermana o DIWILO_MODULOS) con su base local.
   const centrales = JSON.parse(readFileSync('modulos.app.json', 'utf8')).centrales || [];
   const central = process.env.DIWILO_MODULOS || 'scripts/modulos-local';
@@ -32,7 +35,7 @@ export async function startApp() {
   const dev = spawn('npx', ['wrangler', 'dev', '--local', '-c', 'scripts/diwilo-local/wrangler.jsonc', '-c', 'wrangler.jsonc', ...extra, '--port', String(PORT), '--persist-to', '.wrangler/state'],
     { env: { ...process.env, CI: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   dev.stderr.on('data', (d) => { if (process.env.DEV_LOG) process.stderr.write(d); });
-  dev.stdout.on('data', () => {});
+  dev.stdout.on('data', (d) => { if (process.env.DEV_LOG) process.stdout.write(d); });
   process.on('exit', () => dev.kill());
   for (let i = 0; i < 120; i++) { try { await fetch(APP + '/'); break; } catch { await sleep(1000); } }
   return dev;

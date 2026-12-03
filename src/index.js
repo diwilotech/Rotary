@@ -25,7 +25,7 @@ import * as encuestasApi from './api/encuestas.js';
 import * as cajasApi from './api/cajas.js';
 import * as cuotasApi from './api/cuotas.js';
 import * as lotuyoApi from './api/lotuyo.js';
-import * as redApi from './api/red.js';
+// import * as redApi from './api/red.js';   // Red de clubes: apagada por ahora
 import * as clubApi from './api/club.js';
 import * as distritoApi from './api/distrito.js';
 import * as distritoGestionApi from './api/distrito-gestion.js';
@@ -45,7 +45,7 @@ import { CENTRALES } from './lib/modules.js';
 const router = new Router();
 // platform va primero. Agrega aquí cada módulo nuevo de src/api/ (y su entrada en modulos.app.json).
 // Los horizontales (Finanzas, Marketing…) no van aquí: se piden en modulos.app.json → "centrales" y viven en Diwilo Modulos.
-const MODULE_APIS = [sociosApi, reunionesApi, tareasApi, impactoApi, encuestasApi, cajasApi, cuotasApi, lotuyoApi, clubApi, distritoApi, distritoGestionApi, registroApi, correosApi, formatosApi, cobrosApi, distritoEquipoApi, juegosApi, proyeccionApi, proyectosDistritoApi, redApi];
+const MODULE_APIS = [sociosApi, reunionesApi, tareasApi, impactoApi, encuestasApi, cajasApi, cuotasApi, lotuyoApi, clubApi, distritoApi, distritoGestionApi, registroApi, correosApi, formatosApi, cobrosApi, distritoEquipoApi, juegosApi, proyeccionApi, proyectosDistritoApi]; // redApi (Red de clubes) apagada por ahora
 for (const mod of [platformApi, platformModulesApi, authApi, ingresoExternoApi, notificacionesApi, meApi, settingsApi, mcpApi, teamApi, ...MODULE_APIS]) if (typeof mod.routes === 'function') mod.routes(router);
 
 const SECURITY_HEADERS = {

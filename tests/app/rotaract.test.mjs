@@ -93,7 +93,7 @@ export default async function ({ check, newBusiness, newMember }) {
   const me = (await staff.app('/api/me')).data;
   await A.app(`/api/socios/socios/${sec.data.id}`, { method: 'PATCH', body: { email: me.user.email } });
   const lt = await staff.app('/api/lotuyo');
-  check('Lo tuyo: enlaza la ficha por correo y muestra el carnet', lt.data.socio?.nombre === 'Sara Secretaria' && lt.data.socio.cargo === 'Secretario/a del club');
+  check('Lo tuyo: enlaza la ficha por correo y muestra el carnet', lt.data.socio?.nombre === 'Sara Secretaria' && lt.data.socio.cargo === 'Secretario/a del club y Director/a de Proyectos', JSON.stringify(lt.data.socio));   // tiene dos cargos (arriba)
   check('Lo tuyo: sus cuotas traen los 12 meses del año rotario', !lt.data.cuota || (lt.data.cuota.meses.length === 12 && lt.data.cuota.meses[0].mes.endsWith('-07')), JSON.stringify(lt.data.cuota));
   check('Lo tuyo: edita su carnet', (await staff.app('/api/lotuyo/carnet', { method: 'PATCH', body: { telefono: '3001234567', profesion: 'Ingeniera' } })).status === 200 && (await staff.app('/api/lotuyo/carnet')).data.carnet.profesion === 'Ingeniera');
   const rp = await staff.app('/api/lotuyo/pagos', { method: 'POST', body: { monto: 25000, metodo: 'nequi' } });
@@ -713,7 +713,8 @@ export default async function ({ check, newBusiness, newMember }) {
   check('Juegos entre clubes: B no ve la sala de A (404) y C no la cierra (403)', (await B.app(`/api/juegos/salas/${si.sala.id}`)).status === 404 && (await C.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} })).status === 403);
   await A.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} });
 
-  { const socioA = await newMember(A.id, 'staff');   // un socio sin cargo (el `staff` de arriba ya pasó a la junta)
+  const RED_ACTIVA = false;   // Red de clubes apagada por ahora (ver src/index.js)
+  if (RED_ACTIVA) { const socioA = await newMember(A.id, 'staff');   // un socio sin cargo (el `staff` de arriba ya pasó a la junta)
   // Red de clubes: los clubes del distrito (de cualquier programa) se ven y se escriben; otro distrito no
   sql(`UPDATE ro_club_config SET programa = 'rotary' WHERE business_id = '${C.id}'`);
   sql(`INSERT OR IGNORE INTO ro_club_config (business_id, programa) VALUES ('${C.id}', 'rotary')`);

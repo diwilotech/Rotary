@@ -23,8 +23,9 @@
   const DIST_MODS = [{ id: 'impacto-distrito', nombre: 'Impacto', icono: 'bi-globe-americas', ruta: '/staff/impacto-distrito.html' },
     { id: 'cobros-distrito', nombre: 'Cobros', icono: 'bi-cash-stack', ruta: '/staff/cobros-distrito.html' }, { id: 'equipo-distrito', nombre: 'Equipo distrital', icono: 'bi-people', ruta: '/staff/equipo-distrito.html' },
     { id: 'clubes-distrito', nombre: 'Para los clubes', icono: 'bi-sliders', ruta: '/staff/clubes-distrito.html' }, { id: 'juegos-distrito', nombre: 'Juegos', icono: 'bi-controller', ruta: '/staff/juegos-distrito.html' }];
-  const BASE_START = [{ id: 'inicio', nombre: 'Inicio', icono: 'bi-house', ruta: '/staff/' }, { id: 'lotuyo', nombre: 'Lo tuyo', icono: 'bi-person-heart', ruta: '/staff/lotuyo.html' },
-    { id: 'red', nombre: 'Red de clubes', icono: 'bi-share', ruta: '/staff/red.html' }];
+  const BASE_START = [{ id: 'inicio', nombre: 'Inicio', icono: 'bi-house', ruta: '/staff/' }, { id: 'lotuyo', nombre: 'Lo tuyo', icono: 'bi-person-heart', ruta: '/staff/lotuyo.html' }];
+  // Red de clubes: apagada por ahora. Para volver a mostrarla, añadir aquí
+  // { id: 'red', nombre: 'Red de clubes', icono: 'bi-share', ruta: '/staff/red.html' }, 'red' a la lista de abajo y redApi en src/index.js.
   const BASE_END = [
     { id: 'equipo', nombre: 'Equipo', icono: 'bi-people', ruta: '/staff/equipo.html' },
   ];
@@ -134,7 +135,7 @@
     }
 
     // Página de un módulo inactivo o sin permiso: no se muestra su contenido.
-    if (page.modulo && !['inicio', 'equipo', 'lotuyo', 'red', 'distrito', ...DIST_MODS.map((m) => m.id)].includes(page.modulo) && !me.modules.some((m) => m.id === page.modulo) && main) {
+    if (page.modulo && !['inicio', 'equipo', 'lotuyo', 'distrito', ...DIST_MODS.map((m) => m.id)].includes(page.modulo) && !me.modules.some((m) => m.id === page.modulo) && main) {
       main.innerHTML = `<div class="dw-card">${window.App.empty('bi-slash-circle', 'Este módulo no está activo para tu negocio o tu rol no tiene acceso.', '<a class="btn btn-primary" href="/staff/">Ir al inicio</a>')}</div>`;
       if (EMBED) notificar();
       return false;
