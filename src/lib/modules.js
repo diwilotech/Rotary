@@ -12,7 +12,8 @@ import { todayBogota } from './auth.js';
 
 export const APP = { id: appManifest.app, nombre: appManifest.nombre, tema: appManifest.tema || 'violeta' };
 export const CENTRALES = appManifest.centrales || [];
-export const BASE_CENTRALES = CENTRALES.filter((id) => ['marca', 'ai', 'dashboard'].includes(id));
+// En CD Rotary «ai» (IA Diwilo, chats, agentes…) NO es base: sigue lo que se active o apague en el admin (Negocios → módulos).
+export const BASE_CENTRALES = CENTRALES.filter((id) => ['marca', 'dashboard'].includes(id));
 const OWN = (appManifest.modulos || []).map((m) => ({ ...m, tipo: 'propio' }));
 export const OWN_IDS = OWN.map((m) => m.id);
 const byOrder = (a, b) => (a.menu?.orden ?? 99) - (b.menu?.orden ?? 99);
