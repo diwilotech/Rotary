@@ -105,8 +105,17 @@ export function routes(r) {
 
   r.post('/api/juegos/unirse', `tenant:${MOD}`, async (c) => {
     const yo = await socioDeSesionOError(c), cod = String((await readJson(c.req)).codigo || '').trim().toUpperCase();
-    const s = await one(c.env, "SELECT * FROM ro_juego_salas WHERE business_id = ? AND codigo = ? AND estado <> 'terminada'", c.businessId, cod)
-      || await one(c.env, `SELECT s.* FROM ro_juego_salas s JOIN ro_juego_invitaciones i ON i.sala_id = s.id AND i.socio_id = ? WHERE s.codigo = ? AND s.estado <> 'terminada' ORDER BY s.id DESC LIMIT 1`, yo.id, cod);
+    let s = await one(c.env, "SELECT * FROM ro_juego_salas WHERE business_id = ? AND codigo = ? AND estado <> 'terminada'", c.businessId, cod);
+    if (!s) {
+      s = await one(c.env, `SELECT s.* FROM ro_juego_salas s JOIN ro_juego_invitaciones i ON i.sala_id = s.id AND i.socio_id = ?
+        WHERE s.codigo = ? AND s.estado <> 'terminada' ORDER BY s.id DESC LIMIT 1`, yo.id, cod)
+        || await one(c.env, "SELECT * FROM ro_juego_salas WHERE codigo = ? AND estado <> 'terminada'", cod);
+      if (s) {
+        const [anfitrion, invitado] = await Promise.all([distritoDe(c.env, s.business_id), distritoDe(c.env, c.businessId)]);
+        if (anfitrion.clave !== invitado.clave) throw new HttpError(404, 'No hay una sala abierta con ese código');
+        if (!['activo', 'aspirante'].includes(yo.estado)) throw new HttpError(403, 'Solo los socios activos o aspirantes pueden entrar a salas de otro club');
+      }
+    }
     if (!s) throw new HttpError(404, 'No hay una sala abierta con ese código');
     const ya = await one(c.env, 'SELECT rol FROM ro_juego_jugadores WHERE sala_id = ? AND socio_id = ?', s.id, yo.id);
     if (ya) { await c.env.DB.prepare('UPDATE ro_juego_jugadores SET activo = 1, visto_at = ? WHERE sala_id = ? AND socio_id = ?').bind(ahora(), s.id, yo.id).run(); return json(await vistaSala(c, s, yo)); }

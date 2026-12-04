@@ -93,7 +93,7 @@ DW.ready.then(async (me) => {
     // Volver sola a la partida si la app se cerró o se cayó la conexión con la partida en juego
     if (salas.mia && recordada() === salas.mia.id && salas.mia.estado === 'jugando') return abrir(salas.mia.id);
     view.innerHTML = `<div class="dw-card mb-3 d-flex flex-wrap align-items-center gap-2"><i class="bi bi-controller fs-3" style="color:var(--dw-p)"></i><div class="flex-grow-1"><b>¿Te pasaron un código?</b><div class="small text-body-secondary">Escríbelo para entrar a la sala.</div></div>
-        <form class="d-flex gap-2" data-unirse><input class="form-control text-uppercase" name="codigo" maxlength="4" placeholder="ABCD" style="width:110px;letter-spacing:.2em;font-weight:700" required><button class="btn btn-primary">Entrar</button></form></div>
+        <form class="d-flex gap-2" data-unirse><input class="form-control text-uppercase" name="codigo" maxlength="20" placeholder="ABCD" style="width:110px;letter-spacing:.2em;font-weight:700" required><button class="btn btn-primary">Entrar</button></form></div>
       ${salas.abiertas.length ? `<div class="ro-h mt-0">Salas abiertas</div><div class="d-flex flex-wrap gap-2 mb-3">${salas.abiertas.map((s) => `<button type="button" class="btn btn-outline-primary" data-entrar="${esc(s.codigo)}">${deCat(s.juego).emoji} ${esc(deCat(s.juego).nombre)} · <b>${esc(s.codigo)}</b> · ${s.jugadores} ${s.estado === 'espera' ? '(esperando)' : '(jugando)'}</button>`).join('')}</div>` : ''}
       ${(salas.invitaciones || []).map((i) => `<div class="alert alert-success d-flex align-items-center gap-2 flex-wrap"><span class="fs-4">${deCat(i.juego).emoji}</span><span class="flex-grow-1"><b>${esc(i.invita ? i.invita.split(' ')[0] : 'Alguien')}</b> te invitó a jugar <b>${esc(deCat(i.juego).nombre)}</b>${i.club ? ` · ${esc(i.club)}` : ''} (sala ${esc(i.codigo)}).</span><button class="btn btn-success btn-sm" data-entrar="${esc(i.codigo)}">Entrar</button></div>`).join('')}
       ${salas.mia ? `<div class="alert alert-primary d-flex align-items-center gap-2 flex-wrap"><i class="bi bi-arrow-repeat fs-5"></i><span class="flex-grow-1">Tienes una partida ${salas.mia.estado === 'jugando' ? 'en juego' : 'esperando'}: <b>${deCat(salas.mia.juego).emoji} ${esc(deCat(salas.mia.juego).nombre)}</b> (sala ${esc(salas.mia.codigo)}).</span><button class="btn btn-primary btn-sm" data-volvera="${salas.mia.id}">Volver a la partida</button></div>` : ''}
@@ -145,8 +145,8 @@ DW.ready.then(async (me) => {
     let cuerpo;
     if (s.sala.estado === 'espera') {
       const n = k.njug, ok = n >= g.min && n <= g.max;
-      cuerpo = `<div class="jg-carta"><div class="small">Código de la sala</div><div class="jg-codigo my-2">${esc(s.sala.codigo)}</div><div class="small text-body-secondary">Compártelo: los demás entran desde Juegos con este código.</div>
-          <div class="d-flex flex-wrap gap-2 justify-content-center mt-2"><button class="btn btn-sm btn-primary" data-invitar><i class="bi bi-person-plus me-1"></i>Invitar (también de otros clubes)</button><button class="btn btn-sm btn-light" data-copiar><i class="bi bi-clipboard me-1"></i>Copiar invitación</button></div>
+      cuerpo = `<div class="jg-carta"><div class="small">Código de la sala</div><div class="jg-codigo my-2">${esc(s.sala.codigo)}</div><div class="small text-body-secondary">Compártelo con socios de clubes de tu distrito; entran desde Juegos con este código.</div>
+          <div class="d-flex flex-wrap gap-2 justify-content-center mt-2"><button class="btn btn-sm btn-primary" data-compartir><i class="bi bi-share me-1"></i>Compartir código</button></div>
           ${s.sala.club ? `<div class="small mt-2"><i class="bi bi-arrow-left-right me-1"></i>Juegas como invitado en la sala de <b>${esc(s.sala.club)}</b></div>` : ''}</div>
         <div class="dw-card mb-3"><div class="ro-h mt-0">En la sala (${n} de ${g.min === g.max ? g.min : `${g.min} a ${g.max}`})</div>${jug}</div>
         <div class="text-center mb-3">${anf ? `<button class="btn btn-primary btn-lg" data-iniciar ${ok ? '' : 'disabled'}><i class="bi bi-play-fill me-1"></i>Empezar</button>${ok ? '' : `<div class="small text-body-secondary mt-1">Se necesitan ${g.min === g.max ? g.min : `de ${g.min} a ${g.max}`} jugadores</div>`}` : '<div class="text-body-secondary">Esperando a que empiece quien creó la sala…</div>'}</div>
@@ -241,9 +241,24 @@ DW.ready.then(async (me) => {
     try { const r = await api('/api/juegos/salas', { method: 'POST', body }); abrir(r.sala.id, r); } catch (x) { toast(x.message, false); }
   }
   async function unirse(codigo) { try { const r = await api('/api/juegos/unirse', { method: 'POST', body: { codigo } }); abrir(r.sala.id, r); } catch (x) { toast(x.message, false); if (!sala) lobby(); } }
+  async function compartirCodigo() {
+    const codigo = sala.sala.codigo, juego = deCat(sala.sala.juego).nombre;
+    const url = `${location.origin}/staff/juegos.html?codigo=${encodeURIComponent(codigo)}`;
+    const texto = `Juguemos ${juego}. Código de la sala: ${codigo}. Entra desde Juegos o abre este enlace: ${url}`;
+    if (navigator.share) {
+      try { await navigator.share({ title: `Jugar ${juego}`, text: texto, url }); }
+      catch (x) { if (x.name !== 'AbortError') toast(x.message || 'No se pudo compartir el código', false); }
+      return;
+    }
+    if (navigator.clipboard?.writeText) {
+      try { await navigator.clipboard.writeText(texto); toast('Código e invitación copiados'); return; }
+      catch (_) { /* ofrecer una copia manual si el navegador bloquea el portapapeles */ }
+    }
+    prompt('Copia el código y compártelo con socios de tu distrito:', `${codigo}\n${url}`);
+  }
 
   document.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-act],[data-sel],[data-crear],[data-como],[data-entrar],[data-volver],[data-iniciar],[data-cerrar],[data-copiar],[data-banco],[data-volvera]');
+    const t = e.target.closest('[data-act],[data-sel],[data-crear],[data-como],[data-entrar],[data-volver],[data-iniciar],[data-cerrar],[data-compartir],[data-banco],[data-volvera]');
     if (!t || !(view.contains(t) || acciones.contains(t))) return;
     if (t.dataset.act) return jugar(t.dataset.act, JSON.parse(t.dataset.d || '{}'));
     if (t.dataset.sel) { const s = JSON.parse(t.dataset.sel); sel = JSON.stringify(sel) === JSON.stringify(s) ? null : s; return pintarSala(); }
@@ -255,26 +270,8 @@ DW.ready.then(async (me) => {
     if (t.matches('[data-volver]')) { recordar(null); if (sala && sala.sala.estado === 'espera') await api(`/api/juegos/salas/${sala.sala.id}/salir`, { method: 'POST', body: {} }).catch(() => {}); return lobby(); }
     if (t.matches('[data-iniciar]')) { try { const r = await api(`/api/juegos/salas/${sala.sala.id}/iniciar`, { method: 'POST', body: {} }); abrir(r.sala.id, r); } catch (x) { toast(x.message, false); } return; }
     if (t.matches('[data-cerrar]')) { if (!(await window.App.confirm({ title: '¿Cerrar la sala?', text: 'La partida termina para todos.', ok: 'Cerrar' }))) return; await api(`/api/juegos/salas/${sala.sala.id}/cerrar`, { method: 'POST', body: {} }).catch(() => {}); return lobby(); }
-    if (t.matches('[data-invitar]')) return invitar();
-    if (t.matches('[data-copiar]')) { const txt = `Te invito a jugar ${deCat(sala.sala.juego).nombre} en ${me.business.name}. Entra aquí: ${location.origin}/staff/juegos.html?codigo=${sala.sala.codigo} (o en Juegos con el código ${sala.sala.codigo})`; navigator.clipboard?.writeText(txt).then(() => toast('Invitación copiada')).catch(() => prompt('Copia:', txt)); }
+    if (t.matches('[data-compartir]')) return compartirCodigo();
   });
-  // Invitar: socios con cuenta del club de la sala y de los clubes del distrito; a cada uno le llega una notificación
-  async function invitar() {
-    let d; try { d = await api(`/api/juegos/salas/${sala.sala.id}/invitables`); } catch (x) { return toast(x.message, false); }
-    const grupos = {}; for (const p of d.rows) (grupos[p.club] ||= []).push(p);
-    const item = (p) => `<label class="d-flex align-items-center gap-2 py-1" data-n="${esc((p.nombre + ' ' + p.club).toLowerCase())}"><input type="checkbox" class="form-check-input m-0" value="${p.id}" ${p.adentro ? 'disabled checked' : ''}><span class="flex-grow-1">${esc(p.nombre)}</span>${p.adentro ? '<span class="badge text-bg-light">En la sala</span>' : p.invitado ? '<span class="badge text-bg-success">Invitado</span>' : ''}</label>`;
-    const { el: root, m } = modal(`<div class="modal-header"><h2 class="modal-title h5"><i class="bi bi-person-plus me-2"></i>Invitar a la sala ${esc(sala.sala.codigo)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
-      <div class="modal-body"><input class="form-control mb-2" placeholder="Buscar por nombre o club" data-buscar>
-        <div style="max-height:55vh;overflow:auto">${Object.entries(grupos).map(([club, l]) => `<details class="mb-2" ${l[0].mio ? 'open' : ''} data-g><summary class="fw-semibold small">${esc(club)} (${l.length})</summary>${l.map(item).join('')}</details>`).join('') || '<div class="text-body-secondary small">No hay socios con cuenta para invitar.</div>'}</div>
-        <div class="small text-body-secondary mt-2">Les llega una notificación; al tocarla entran a esta sala desde su club.</div></div>
-      <div class="modal-footer"><button class="btn btn-primary" data-enviar><i class="bi bi-send me-1"></i>Invitar</button></div>`);
-    root.querySelector('[data-buscar]')?.addEventListener('input', (e) => { const q = e.target.value.trim().toLowerCase(); root.querySelectorAll('label[data-n]').forEach((l) => (l.hidden = q && !l.dataset.n.includes(q))); if (q) root.querySelectorAll('[data-g]').forEach((g) => (g.open = true)); });
-    root.querySelector('[data-enviar]')?.addEventListener('click', async () => {
-      const socios = [...root.querySelectorAll('input[type=checkbox]:checked:not(:disabled)')].map((i) => Number(i.value));
-      if (!socios.length) return toast('Elige a quién invitar', false);
-      try { const r = await api(`/api/juegos/salas/${sala.sala.id}/invitar`, { method: 'POST', body: { socios } }); toast(`Invitación enviada a ${r.invitados}`); m.hide(); } catch (x) { toast(x.message, false); }
-    });
-  }
 
   view.addEventListener('submit', (e) => {
     const f = e.target; e.preventDefault();
@@ -289,7 +286,7 @@ DW.ready.then(async (me) => {
   const bq = /^#banco=([a-z]+)$/.exec(location.hash);
   if (bq) { catalogo = (await api('/api/juegos/catalogo')).rows; return banco(bq[1]); }
   const ini = /^#sala=(\d+)$/.exec(location.hash), cod = new URLSearchParams(location.search).get('codigo');
-  if (cod) { history.replaceState(null, '', location.pathname); return unirse(cod.trim().toUpperCase().slice(0, 4)); }
+  if (cod) { history.replaceState(null, '', location.pathname); return unirse(cod.trim().toUpperCase().slice(0, 20)); }
   if (ini) return abrir(Number(ini[1]));
   await lobby().catch((x) => { view.innerHTML = `<div class="dw-card">${esc(x.message)}</div>`; });
 });

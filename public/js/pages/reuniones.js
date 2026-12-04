@@ -10,7 +10,7 @@ DW.ready.then(async (me) => {
   const view = document.querySelector('[data-view]'), acciones = document.querySelector('[data-acciones]');
   const M = me.canManage && !me.business.readOnly;
   const COLOR = { reunion: 'var(--dw-p)', evento: '#0067C8', obra: '#E08E0B' };
-  const ETQ = { reunion: 'Reunión', evento: 'Evento', obra: 'Obra' };
+  const ETQ = { reunion: 'Reunión del club', evento: 'Evento', obra: 'Obra' };
   const ICO = { reunion: 'bi-people-fill', evento: 'bi-stars', obra: 'bi-hammer' };
   const EST = { programada: ['free', 'Programada'], confirmada: ['ok', 'Confirmada'], realizada: ['ok', 'Realizada'], cancelada: ['bad', 'Cancelada'] };
   const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -20,22 +20,23 @@ DW.ready.then(async (me) => {
   const hoy = C.todayCo();
   let ym = hoy.slice(0, 7), rows = [], proximas = [], vista = { '#reuniones': 'reunion', '#eventos': 'evento', '#obras': 'obra' }[location.hash] || 'calendario', anio = +hoy.slice(5, 7) >= 7 ? +hoy.slice(0, 4) : +hoy.slice(0, 4) - 1, lista = [];
 
-  if (M) acciones.innerHTML = '<button class="btn btn-primary" data-nuevo><i class="bi bi-plus-lg me-1"></i>Nueva reunión o evento</button>';
+  if (M) acciones.innerHTML = '<button class="btn btn-primary" data-nuevo><i class="bi bi-plus-lg me-1"></i>Nuevo evento</button>';
   acciones.querySelector('[data-nuevo]')?.addEventListener('click', () => editar(null, hoy));
 
   const proys = me.modules.some((x) => x.id === 'impacto') ? await RO.proyectos() : [];
-  const CAMPOS = [{ k: 'tipo', label: 'Tipo', type: 'select', options: [['reunion', 'Reunión'], ['evento', 'Evento'], ['obra', 'Obra (jornada de servicio)']] }, { k: 'titulo', label: 'Título', type: 'text', required: true },
+  const opcionesProyecto = (actual) => RO.optsProyectos(proys.filter((p) => p.estado === 'en_curso' || (actual && p.id === Number(actual))), actual);
+  const CAMPOS = [{ k: 'tipo', label: 'Tipo de actividad', type: 'select', options: [['reunion', 'Reunión del club'], ['evento', 'Evento'], ['obra', 'Obra (jornada de servicio)']] }, { k: 'titulo', label: 'Título', type: 'text', required: true },
     { k: 'fecha', label: 'Fecha', type: 'date', required: true }, { k: 'estado', label: 'Estado', type: 'select', options: Object.entries(EST).map(([k, [, l]]) => [k, l]) },
     { k: 'hora_ini', label: 'Hora de inicio', type: 'text', placeholder: '19:00' }, { k: 'hora_fin', label: 'Hora de fin', type: 'text', placeholder: '21:00' },
     { k: 'modalidad', label: 'Modalidad', type: 'select', options: [['presencial', 'Presencial'], ['virtual', 'Virtual'], ['mixta', 'Mixta']] }, { k: 'lugar', label: 'Lugar', type: 'text', hint: 'dirección o enlace de Google Maps' },
     { k: 'enlace', label: 'Enlace (virtual)', type: 'url', full: true }, { k: 'descripcion', label: 'Qué se va a hacer', type: 'long' },
-    ...(proys.length ? [{ k: 'proyecto_id', label: 'Proyecto de Impacto', type: 'select', options: RO.opts(proys, 'Ninguno'), full: true, hint: 'las obras se anclan a un proyecto' }] : []),
+    ...(proys.length ? [{ k: 'proyecto_id', label: 'Proyecto de Impacto (en curso)', type: 'select', options: opcionesProyecto(null), full: true, hint: 'la obra aparecerá en Actividades del proyecto' }] : []),
     { k: 'compromisos', label: 'Compromisos', type: 'long' }];
 
   // Fechas con mayúscula solo al inicio («Miércoles, 25 de noviembre», no «25 De Noviembre»)
   const cap = (t) => { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); };
   async function editar(r, fecha) {
-    const out = await C.form({ title: r ? 'Editar' : 'Nueva reunión o evento', fields: CAMPOS.map((f) => (f.k === 'proyecto_id' ? { ...f, options: RO.optsProyectos(proys, r?.proyecto_id) } : f)), values: r ? { ...r } : { tipo: 'reunion', fecha, estado: 'programada', modalidad: 'presencial' },
+    const out = await C.form({ title: r ? `Editar ${ETQ[r.tipo] || 'evento'}` : 'Nuevo evento', fields: CAMPOS.map((f) => (f.k === 'proyecto_id' ? { ...f, options: opcionesProyecto(r?.proyecto_id) } : f)), values: r ? { ...r } : { tipo: 'reunion', fecha, estado: 'programada', modalidad: 'presencial' },
       onDelete: r ? () => api(`/api/reuniones/reuniones/${r.id}`, { method: 'DELETE' }) : null });
     if (out === 'deleted') { toast('Borrada'); return cargar(); }
     if (!out) return;
