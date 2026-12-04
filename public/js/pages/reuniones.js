@@ -337,17 +337,15 @@ DW.ready.then(async (me) => {
     const grupos = porMes.map((x) => `<section class="dw-card mb-3"><div class="d-flex align-items-center gap-2 mb-2"><h3 class="h6 mb-0 flex-grow-1">${x.nombre}</h3><span class="badge rounded-pill text-bg-light">${x.rows.length}</span></div>${window.App.table(columnas, x.rows)}</section>`).join('');
     const kpis = lista.length ? `<div class="ro-lkpis mb-3">${[
       [hechas.length, `${nombre.toLowerCase()} hechas`, 'bi-check2-circle', ''],
-      [lista.filter((x) => x.fecha >= hoy && x.estado !== 'cancelada').length, 'por venir', 'bi-calendar-event', ''],
       [prom ?? '—', 'socios por reunión (promedio)', 'bi-people', ''],
       [faltas, 'faltas registradas', 'bi-person-x-fill', faltas ? 'mal' : ''],
       [hechas.filter(sinActa).length, 'sin acta', 'bi-journal-x', hechas.filter(sinActa).length ? 'mal' : ''],
       [hechas.filter(sinLista).length, 'sin lista de asistencia', 'bi-person-x', hechas.filter(sinLista).length ? 'mal' : '']]
       .map(([v, l, ic, k]) => `<div class="ro-lk ${k}"><i class="bi ${ic}"></i><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : '';
-    const estadisticas = lista.length ? `<div class="row g-3 mb-3"><div class="col-lg-8"><div class="dw-card h-100"><div class="ro-h mt-0">Asistencia y faltas por mes</div><div class="small text-body-secondary mb-2">Año rotario: julio a junio</div><div data-asis></div></div></div>
-      <div class="col-lg-4"><div class="dw-card h-100"><div class="ro-h mt-0">Estadísticas del año</div>${kpis}</div></div></div>` : '';
+    const grafico = lista.length ? `<div class="dw-card mb-3"><div class="ro-h mt-0">Asistencia y faltas por mes</div><div class="small text-body-secondary mb-2">Año rotario: julio a junio</div><div data-asis></div></div>` : '';
     view.innerHTML = `${barra()}<div class="dw-card mb-3"><div class="d-flex align-items-center gap-2"><b class="flex-grow-1">${nombre} del año rotario ${anio}-${anio + 1}</b>
         <div class="btn-group btn-group-sm"><button class="btn btn-light" data-ay="-1" aria-label="Año anterior"><i class="bi bi-chevron-left"></i></button><button class="btn btn-light" data-ay="1" aria-label="Año siguiente"><i class="bi bi-chevron-right"></i></button></div></div>
-      </div>${estadisticas}${lista.length ? grupos : window.App.empty(ICO[vista] || 'bi-people', `No hay ${{ evento: 'eventos', obra: 'obras' }[vista] || 'reuniones'} en este año rotario.`)}`;
+      ${kpis}</div>${grafico}${lista.length ? grupos : window.App.empty(ICO[vista] || 'bi-people', `No hay ${{ evento: 'eventos', obra: 'obras' }[vista] || 'reuniones'} en este año rotario.`)}`;
     const ab = view.querySelector('[data-asis]');
     if (ab) C.bars(ab, mesesRotarios.map((x) => {
       const ocurridas = x.rows.filter(pas);
@@ -390,13 +388,16 @@ DW.ready.then(async (me) => {
         .ro-evc:hover{background:color-mix(in srgb,var(--ev) 22%,var(--bs-body-bg));color:inherit}
         .ro-evc-h{display:flex;align-items:center;gap:4px;font-size:.72rem;font-weight:700;color:var(--ev)}.ro-evc-t{font-size:.84rem;font-weight:600;overflow-wrap:anywhere;hyphens:auto;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
         .ro-evc-p{font-size:.66rem;color:var(--bs-secondary-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ro-evc-mas{font-size:.7rem;font-weight:600;text-decoration:none}
-        @media (max-width:767.98px){.ro-cal .dw-mes td{height:auto}.ro-evc{padding:8px 10px}.ro-evc-t{font-size:.9rem}}.ro-cancel{text-decoration:line-through;opacity:.5}.ro-hoy-box{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.ro-hoy-box>.flex-grow-1{flex:1 1 190px;min-width:0}@media (max-width:767.98px){.ro-hoy-box{gap:12px;padding:14px}.ro-hoy-dia{width:52px!important;height:52px!important;border-radius:14px!important}.ro-hoy-dia b{font-size:1.3rem!important}.ro-hoy-box .dw-legend{flex-basis:100%;font-size:.8rem}}
+        @media (max-width:767.98px){.ro-cal .dw-mes td{height:auto}.ro-evc{padding:8px 10px}.ro-evc-t{font-size:.9rem}}.ro-cancel{text-decoration:line-through;opacity:.5}.ro-hoy-box{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.ro-hoy-box>.flex-grow-1{flex:1 1 190px;min-width:0}
+        .ro-cal-legend-set{display:inline-flex;align-items:center;gap:10px}.ro-cal-legend-set>b{font-size:.75rem;color:var(--bs-body-color)}.ro-cal-legend-project{border-left:1px solid var(--bs-border-color);padding-left:12px}
+        @media (max-width:767.98px){.ro-hoy-box{gap:12px;padding:14px}.ro-hoy-dia{width:52px!important;height:52px!important;border-radius:14px!important}.ro-hoy-dia b{font-size:1.3rem!important}.ro-hoy-box .dw-legend{flex-basis:100%;font-size:.8rem}.ro-cal-legend-set{gap:7px}.ro-cal-legend-project{border-left:0;border-top:1px solid var(--bs-border-color);flex-basis:100%;padding:6px 0 0}}
         .ro-hoy-dia{width:64px;height:64px;border-radius:16px;background:var(--dw-p);color:#fff;display:grid;place-items:center;line-height:1;text-align:center}.ro-hoy-dia b{font-size:1.6rem;display:block}.ro-hoy-dia span{font-size:.7rem;text-transform:uppercase}
         .ro-tl{list-style:none;padding:0;margin:0;border-left:2px solid var(--bs-border-color);margin-left:8px}.ro-tl li{position:relative;padding:0 0 14px 18px}.ro-tl li:before{content:"";position:absolute;left:-7px;top:4px;width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px var(--bs-body-bg)}</style>
       ${barra()}<div class="dw-card mb-3 ro-hoy-box"><div class="ro-hoy-dia"><span>${DIAS[new Date(`${hoy}T12:00:00Z`).getUTCDay()]}</span><b>${+hoy.slice(8)}</b></div>
         <div class="flex-grow-1"><div class="small text-body-secondary">Hoy es</div><div class="fw-semibold">${cap(RO.fechaLarga(hoy))}</div>
         <div class="small mt-1">${prox ? `Próxima: <a href="#" data-ev="${prox.id}"><b>${esc(prox.titulo)}</b></a> · <span style="color:${colorActividad(prox)}">${etiquetaActividad(prox)}</span> · <b>${cuando(prox.fecha)}</b>${prox.hora_ini ? ` a las ${esc(prox.hora_ini)}` : ''}` : 'No hay reuniones programadas.'}</div></div>
-        <div class="dw-legend m-0"><span><i style="background:${COLOR.reunion}"></i>Reuniones</span><span><i style="background:${COLOR.evento}"></i>Eventos</span><span><i style="background:${COLOR.obra}"></i>Obras</span><span><i style="background:${COLOR_PROYECTO}"></i>Actividad de proyecto</span></div></div>
+        <div class="dw-legend m-0 ro-cal-legend"><span class="ro-cal-legend-set"><b>Del club</b><span><i style="background:${COLOR.reunion}"></i>Reuniones</span><span><i style="background:${COLOR.evento}"></i>Eventos</span><span><i style="background:${COLOR.obra}"></i>Obras</span></span>
+          <span class="ro-cal-legend-set ro-cal-legend-project"><b>De proyectos</b><span><i style="background:${COLOR_PROYECTO}"></i>Actividad</span></span></div></div>
       <div class="row g-3"><div class="col-lg-9"><div class="dw-card ro-cal">
         <div class="d-flex align-items-center gap-2 mb-3"><button class="btn btn-light" data-prev aria-label="Mes anterior"><i class="bi bi-chevron-left"></i></button>
           <b class="flex-grow-1 text-center fs-5">${cap(titulo)}</b>${ym !== hoy.slice(0, 7) ? '<button class="btn btn-outline-primary btn-sm" data-hoy><i class="bi bi-geo-alt-fill me-1"></i>Volver a hoy</button>' : ''}<button class="btn btn-light" data-next aria-label="Mes siguiente"><i class="bi bi-chevron-right"></i></button></div>
