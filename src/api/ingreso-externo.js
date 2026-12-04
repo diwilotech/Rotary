@@ -95,6 +95,7 @@ export function routes(r) {
         return new Response(null, { status: 302, headers: { location: inicio.toString(), 'cache-control': 'no-store' } });
       }
     }
+    if (bizs.length > 1) inicio.hash = 'ingreso=elige';
     const token = await createSession(c.env, userId, bizs.length === 1 ? bizs[0].id : null);
     return new Response(null, { status: 302, headers: { location: inicio.toString(), 'set-cookie': sessionCookie(token, c.req), 'cache-control': 'no-store' } });
   });

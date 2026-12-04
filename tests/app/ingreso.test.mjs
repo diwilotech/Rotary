@@ -13,6 +13,15 @@ export default async function ({ check, diwilo, client, newBusiness, TS_TOKEN })
   const otra = await client()(`/api/auth/externo?t=${p1.data.token}`);
   check('Ingreso: Diwilo pide el pase y la persona entra con su correo de Google (una sola vez)', p1.status === 200 && e1.status === 302 && me.status === 200 && me.data.user.email === K.mail
     && otra.status === 302 && (otra.headers.get('location') || '').includes('#ingreso=vencido'), JSON.stringify([p1, e1.status, me.status]));
+  const K2 = await newBusiness('Club Ingreso Dos', { login: true });
+  const agregado = await K2.app('/api/team', { method: 'POST', body: { email: K.mail, role: 'staff' } });
+  const pMultiple = await diwilo('POST', '/ingreso-externo', { proveedor: 'google', sub, email: K.mail, email_verificado: true });
+  const navMultiple = client();
+  const entradaMultiple = await navMultiple(`/api/auth/externo?t=${pMultiple.data?.token}`);
+  const estadoMultiple = new URLSearchParams(new URL(entradaMultiple.headers.get('location')).hash.slice(1));
+  const cuentaMultiple = await navMultiple('/api/auth/me');
+  check('Ingreso: Google abre el selector si la cuenta pertenece a varios clubes', agregado.status === 201 && estadoMultiple.get('ingreso') === 'elige'
+    && cuentaMultiple.status === 200 && cuentaMultiple.data.businesses.length === 2, JSON.stringify([entradaMultiple.headers.get('location'), cuentaMultiple.data.businesses.length]));
   const sinVerificar = await diwilo('POST', '/ingreso-externo', { proveedor: 'google', sub: `${sub}-x`, email: K.mail, email_verificado: false });
   const nadie = await diwilo('POST', '/ingreso-externo', { proveedor: 'google', sub: `${sub}-y`, email: `nadie${Date.now()}@ejemplo.com`, email_verificado: true });
   check('Ingreso: correo sin verificar o sin cuenta en la app no entra (404)', sinVerificar.status === 404 && nadie.status === 404);

@@ -313,6 +313,14 @@ if (window.top !== window.self) window.top.location.replace('/');
       show('login'); mountTurnstile('login');
       if (h.has('ingreso')) {
         const e = $('login').querySelector('[data-err]'), estado = h.get('ingreso'), club = h.get('club');
+        if (estado === 'elige') {
+          history.replaceState(null, '', location.pathname);
+          api('/api/auth/me').then(afterLogin).catch((ex) => {
+            const err = $('login').querySelector('[data-err]');
+            if (err) err.textContent = ex.message;
+          });
+          return;
+        }
         if (e) e.textContent = estado === 'pendiente'
           ? `Tu solicitud${club ? ` a ${club}` : ''} está esperando que la junta la apruebe. Te llegará un aviso.`
           : estado === 'vencido' ? 'El ingreso con Google venció. Intenta otra vez.'
