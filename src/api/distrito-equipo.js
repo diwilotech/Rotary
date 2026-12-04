@@ -139,7 +139,7 @@ export function routes(r) {
     const deSocio = (k) => socios.find((s) => s.id === k.socio_id && s.business_id === k.business_id);
     const rows = [
       ...socios.filter((s) => s.activado_at).map((s) => ({ origen: 'activacion', id: s.id, tipo: 'activacion', titulo: 'Activación en el club', de: conSigla(s.club, s.programa), fecha: s.activado_at, anio: anioRotarioDe(s.activado_at), propio: s.business_id === c.businessId })),
-      ...club.filter(deSocio).map((k) => { const s = deSocio(k); return { origen: 'club', id: k.id, tipo: k.tipo, titulo: k.tipo === 'junta' ? 'Servicio en la junta' : `Reconocimiento · ${k.titulo || ''}`, cargo: k.cargo, de: conSigla(s.club, s.programa), fecha: k.fecha, anio: k.anio || anioRotarioDe(k.fecha), propio: k.business_id === c.businessId }; }),
+      ...club.filter(deSocio).map((k) => { const s = deSocio(k); return { origen: 'club', id: k.id, tipo: k.tipo, titulo: k.tipo === 'junta' ? 'Servicio en la junta' : `${k.tipo === 'plantilla' ? 'Certificado' : 'Reconocimiento'} · ${k.titulo || ''}`, cargo: k.cargo, de: conSigla(s.club, s.programa), fecha: k.fecha, anio: k.anio || anioRotarioDe(k.fecha), propio: k.business_id === c.businessId }; }),
       ...dist.map((k) => ({ origen: 'distrito', id: k.id, tipo: k.tipo === 'servicio' ? 'distrital' : 'reconocimiento', titulo: k.tipo === 'servicio' ? 'Servicio distrital' : `Reconocimiento del distrito · ${k.titulo || ''}`, cargo: k.cargo,
         de: `${(PROGRAMAS[k.programa] || PROGRAMAS.rotaract).nombre} Distrito ${k.codigo || c.env.DISTRITO_DEFECTO || '4271'}`, fecha: k.fecha, anio: k.anio || anioRotarioDe(k.fecha), propio: k.business_id === c.businessId })),
     ].sort((a, b) => b.fecha.localeCompare(a.fecha));

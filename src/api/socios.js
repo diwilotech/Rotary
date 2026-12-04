@@ -4,6 +4,8 @@
 //   GET  /api/socios/socios/:id/ficha           ficha 360 (asistencia, tareas, cuotas)
 //   POST /api/socios/socios/:id/activar         activa al socio y genera su certificado (código único)
 //   GET  /api/socios/socios/:id/certificado     certificado de activación (HTML para imprimir / guardar PDF)
+//   GET/POST /api/socios/certificados/plantillas · certificados personalizados sin reemplazar los anteriores
+//   GET/PATCH /api/socios/documentos/:id        cartas archivadas en la ficha del socio
 //   POST /api/socios/socios/:id/acceso          invita al socio a la app (rol Socio) → { invite_url }
 //   POST /api/socios/socios/:id/foto            sube la foto (cuerpo = imagen)   ·   GET /api/socios/foto/:id
 //   GET  /api/socios/resumen
@@ -13,7 +15,7 @@ import { createInvite, invitePath } from '../lib/auth.js';
 import { db, uuid } from '../lib/db.js';
 import { audit } from '../lib/audit.js';
 import { guardarArchivo, borrarArchivo, servirArchivo } from '../lib/archivos.js';
-import { cargoOrden, ordenSocio, cargosTexto, cartera, certificadoHtml, certificadoEspecialHtml, certificadoClubHtml, socioDeSesion, anioRotarioDe, PROGRAMAS, programa, cargosDe } from '../lib/rotaract.js';
+import { cargoOrden, ordenSocio, cargosTexto, cartera, certificadoHtml, certificadoEspecialHtml, certificadoClubHtml, cartaSocioHtml, socioDeSesion, anioRotarioDe, PROGRAMAS, programa, cargosDe } from '../lib/rotaract.js';
 
 const MOD = 'socios';
 export const TIPOS = ['socio', 'socio_externo', 'voluntario_invitado', 'aspirante', 'honorario'];
@@ -109,8 +111,15 @@ export async function activar(c, s, fecha = null) {
   const dia = fecha ? cast('fecha', 'date', fecha) : today();
   if (dia > today()) throw new HttpError(400, 'La fecha de activación no puede ser futura');
   const codigo = s.activacion_codigo || `RTC-${uuid().replace(/-/g, '').slice(0, 8).toUpperCase()}`;   // verificación interna del certificado
-  await c.env.DB.prepare("UPDATE ro_socios SET activado_at = ?, activacion_codigo = ?, activado_por = ?, estado = 'activo', updated_at = ? WHERE id = ? AND business_id = ?")
-    .bind(dia, codigo, c.session.user_id, Date.now(), s.id, c.businessId).run();
+  const ahora = Date.now();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE ro_socios SET activado_at = ?, activacion_codigo = ?, activado_por = ?, estado = 'activo', updated_at = ? WHERE id = ? AND business_id = ?")
+      .bind(dia, codigo, c.session.user_id, ahora, s.id, c.businessId),
+    c.env.DB.prepare(`INSERT INTO ro_socio_documentos
+      (business_id, socio_id, tipo, titulo, texto, estado, fecha, creado_por, created_at, updated_at)
+      VALUES (?, ?, 'activacion', 'Constancia de activación en el club', 'Se deja constancia de que {socio} fue activado en {club} el {fecha}.', 'emitido', ?, ?, ?, ?)`)
+      .bind(c.businessId, s.id, dia, c.session.user_id, ahora, ahora),
+  ]);
   await audit(c, `Activó a ${s.nombre} en el club (${dia})`, { modulo: MOD });
   return { ya: false, activado_at: dia, codigo };
 }
@@ -129,14 +138,17 @@ export function routes(r) {
 
   r.get('/api/socios/socios/:id/ficha', `tenant:${MOD}`, async (c) => {
     const s = await socioOr404(c, c.params.id);
-    const [asis, tareas, certificados] = await Promise.all([
+    const [asis, tareas, certificados, documentos] = await Promise.all([
       one(c.env, `SELECT COUNT(*) total, SUM(a.presente = 1) presente FROM ro_asistencia a JOIN ro_reuniones r ON r.id = a.reunion_id AND r.business_id = a.business_id
         WHERE a.business_id = ? AND a.socio_id = ? AND a.presente IS NOT NULL`, c.businessId, s.id),
       all(c.env, "SELECT id, titulo, estado, fecha_limite FROM ro_tareas WHERE business_id = ? AND socio_id = ? AND estado NOT IN ('cancelada') ORDER BY estado = 'hecha', fecha_limite LIMIT 30", c.businessId, s.id),
       all(c.env, 'SELECT id, tipo, titulo, cargo, anio, fecha FROM ro_certificados WHERE business_id = ? AND socio_id = ? ORDER BY COALESCE(anio, 0) DESC, fecha DESC', c.businessId, s.id),
+      manager(c) || s.user_id === c.session.user_id
+        ? all(c.env, 'SELECT id, tipo, titulo, texto, estado, fecha, archivo_nombre, archivo_mime FROM ro_socio_documentos WHERE business_id = ? AND socio_id = ? ORDER BY created_at DESC, id DESC', c.businessId, s.id)
+        : Promise.resolve([]),
     ]);
     const cuota = manager(c) || s.user_id === c.session.user_id ? (await cartera(c, s.id))[0] || null : null;
-    return json({ socio: publico(c, s), asistencia: { total: asis.total || 0, presente: asis.presente || 0, pct: asis.total ? Math.round((asis.presente / asis.total) * 100) : null }, tareas, cuota, certificados });
+    return json({ socio: publico(c, s), asistencia: { total: asis.total || 0, presente: asis.presente || 0, pct: asis.total ? Math.round((asis.presente / asis.total) * 100) : null }, tareas, cuota, certificados, documentos });
   });
 
   r.post('/api/socios/socios/:id/activar', `manager:${MOD}`, async (c) => json(await activar(c, await socioOr404(c, c.params.id), (await readJson(c.req).catch(() => ({}))).fecha)));
@@ -144,17 +156,20 @@ export function routes(r) {
   /* Certificaciones: junta del año (por cargo y año rotario) y reconocimientos a un socio; la de activación sale de su ficha */
   const html = (t) => new Response(t, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   const nuevoCert = async (c, s, b) => {
-    const tipo = ['junta', 'reconocimiento'].includes(b.tipo) ? b.tipo : null;
+    const tipo = ['junta', 'reconocimiento', 'plantilla'].includes(b.tipo) ? b.tipo : null;
     if (!tipo) throw new HttpError(400, 'Tipo de certificado no válido');
     const fecha = cast('fecha', 'date', b.fecha || today()), anio = Number(b.anio) || anioRotarioDe(fecha);
+    const plantilla = tipo === 'plantilla' ? await one(c.env, 'SELECT * FROM ro_certificado_plantillas WHERE id = ? AND business_id = ?', Number(b.plantilla_id) || 0, c.businessId) : null;
+    if (tipo === 'plantilla' && !plantilla) throw new HttpError(404, 'Plantilla no encontrada');
     const cargo = tipo === 'junta' ? (cast('cargo', 'text', b.cargo) || cargosTexto(s) || s.cargo) : null;
     if (tipo === 'junta' && !cargo) throw new HttpError(400, 'Indica el cargo que tuvo en la junta');
-    const titulo = tipo === 'reconocimiento' ? cast('titulo', 'text', b.titulo) : null;
-    if (tipo === 'reconocimiento' && !titulo) throw new HttpError(400, 'Escribe el título del reconocimiento');
+    const titulo = tipo === 'reconocimiento' || tipo === 'plantilla' ? cast('titulo', 'text', b.titulo || plantilla?.titulo) : null;
+    if ((tipo === 'reconocimiento' || tipo === 'plantilla') && !titulo) throw new HttpError(400, 'Escribe el título del certificado');
+    const texto = tipo === 'plantilla' ? cast('texto', 'long', b.texto ?? plantilla.texto) : cast('texto', 'long', b.texto);
     const codigo = `RTC-${uuid().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
-    const x = await c.env.DB.prepare('INSERT INTO ro_certificados (business_id, socio_id, tipo, titulo, texto, cargo, anio, fecha, codigo, creado_por, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(c.businessId, s.id, tipo, titulo, cast('texto', 'long', b.texto), cargo, anio, fecha, codigo, c.session.user_id, Date.now()).run();
-    await audit(c, `Expidió un certificado de ${tipo === 'junta' ? 'junta' : `reconocimiento «${titulo}»`} a ${s.nombre}`, { modulo: MOD });
+    const x = await c.env.DB.prepare('INSERT INTO ro_certificados (business_id, socio_id, tipo, titulo, texto, cargo, anio, fecha, codigo, creado_por, created_at, plantilla_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(c.businessId, s.id, tipo, titulo, texto, cargo, anio, fecha, codigo, c.session.user_id, Date.now(), plantilla?.id || null).run();
+    await audit(c, `Expidió un certificado de ${tipo === 'junta' ? 'junta' : tipo === 'plantilla' ? `«${titulo}»` : `reconocimiento «${titulo}»`} a ${s.nombre}`, { modulo: MOD });
     return x.meta.last_row_id;
   };
   // Datos del club para su certificado de organización (número, fundación, club rotario patrocinador): en ro_club_config.kit
@@ -177,8 +192,34 @@ export function routes(r) {
     return json(await datosClub(c));
   });
   r.get('/api/socios/club/certificado', `manager:${MOD}`, async (c) => html(await certificadoClubHtml(c, await datosClub(c))));
-  r.get('/api/socios/certificados', `manager:${MOD}`, async (c) => json({ rows: await all(c.env, `SELECT k.id, k.socio_id, k.tipo, k.titulo, k.cargo, k.anio, k.fecha, k.texto, s.nombre socio FROM ro_certificados k
+  r.get('/api/socios/certificados', `manager:${MOD}`, async (c) => json({ rows: await all(c.env, `SELECT k.id, k.socio_id, k.tipo, k.titulo, k.cargo, k.anio, k.fecha, k.texto, k.plantilla_id, s.nombre socio FROM ro_certificados k
     JOIN ro_socios s ON s.id = k.socio_id AND s.business_id = k.business_id WHERE k.business_id = ? ORDER BY k.fecha DESC, k.id DESC`, c.businessId) }));
+  r.get('/api/socios/certificados/plantillas', `manager:${MOD}`, async (c) => json({ rows: await all(c.env, 'SELECT id, nombre, titulo, texto, created_at, updated_at FROM ro_certificado_plantillas WHERE business_id = ? ORDER BY nombre', c.businessId) }));
+  r.post('/api/socios/certificados/plantillas', `manager:${MOD}`, async (c) => {
+    const b = await readJson(c.req), nombre = cast('nombre', 'text', b.nombre), titulo = cast('titulo', 'text', b.titulo), texto = cast('texto', 'long', b.texto);
+    if (!nombre || !titulo || !texto) throw new HttpError(400, 'Indica el nombre, el título y el texto de la plantilla');
+    if (await one(c.env, 'SELECT 1 FROM ro_certificado_plantillas WHERE business_id = ? AND lower(nombre) = lower(?)', c.businessId, nombre)) throw new HttpError(409, 'Ya existe una plantilla con ese nombre');
+    const ahora = Date.now(), x = await c.env.DB.prepare('INSERT INTO ro_certificado_plantillas (business_id, nombre, titulo, texto, creado_por, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(c.businessId, nombre, titulo, texto, c.session.user_id, ahora, ahora).run();
+    return json({ id: x.meta.last_row_id }, 201);
+  });
+  r.patch('/api/socios/certificados/plantillas/:id', `manager:${MOD}`, async (c) => {
+    const b = await readJson(c.req), nombre = cast('nombre', 'text', b.nombre), titulo = cast('titulo', 'text', b.titulo), texto = cast('texto', 'long', b.texto);
+    if (!nombre || !titulo || !texto) throw new HttpError(400, 'Indica el nombre, el título y el texto de la plantilla');
+    const id = Number(c.params.id) || 0, actual = await one(c.env, 'SELECT id FROM ro_certificado_plantillas WHERE id = ? AND business_id = ?', id, c.businessId);
+    if (!actual) throw new HttpError(404, 'Plantilla no encontrada');
+    if (await one(c.env, 'SELECT 1 FROM ro_certificado_plantillas WHERE business_id = ? AND lower(nombre) = lower(?) AND id <> ?', c.businessId, nombre, id)) throw new HttpError(409, 'Ya existe una plantilla con ese nombre');
+    await c.env.DB.prepare('UPDATE ro_certificado_plantillas SET nombre = ?, titulo = ?, texto = ?, updated_at = ? WHERE id = ? AND business_id = ?')
+      .bind(nombre, titulo, texto, Date.now(), id, c.businessId).run();
+    return json({ ok: true });
+  });
+  r.delete('/api/socios/certificados/plantillas/:id', `manager:${MOD}`, async (c) => {
+    const id = Number(c.params.id) || 0;
+    if (await one(c.env, 'SELECT 1 FROM ro_certificados WHERE plantilla_id = ? AND business_id = ? LIMIT 1', id, c.businessId)) throw new HttpError(409, 'No se puede borrar una plantilla que ya se usó en un certificado');
+    const x = await c.env.DB.prepare('DELETE FROM ro_certificado_plantillas WHERE id = ? AND business_id = ?').bind(id, c.businessId).run();
+    if (!x.meta.changes) throw new HttpError(404, 'Plantilla no encontrada');
+    return json({ ok: true });
+  });
   r.post('/api/socios/certificados', `manager:${MOD}`, async (c) => { const b = await readJson(c.req); return json({ id: await nuevoCert(c, await socioOr404(c, b.socio_id), b) }, 201); });
   // Toda la junta actual de una vez (certificado de servicio del año rotario)
   r.post('/api/socios/certificados/junta', `manager:${MOD}`, async (c) => {
@@ -195,6 +236,36 @@ export function routes(r) {
     const s = await socioOr404(c, k.socio_id);
     if (!manager(c) && s.user_id !== c.session.user_id) throw new HttpError(403, 'Solo puedes ver tus propios certificados');
     return html(await certificadoEspecialHtml(c, s, k));
+  });
+
+  const docOr404 = async (c, id) => {
+    const d = await one(c.env, 'SELECT * FROM ro_socio_documentos WHERE id = ? AND business_id = ?', Number(id) || 0, c.businessId);
+    if (!d) throw new HttpError(404, 'Documento no encontrado');
+    const s = await socioOr404(c, d.socio_id);
+    if (!manager(c) && s.user_id !== c.session.user_id) throw new HttpError(404, 'Documento no encontrado');
+    return { d, s };
+  };
+  r.get('/api/socios/documentos', `manager:${MOD}`, async (c) => json({ rows: await all(c.env, `SELECT d.id, d.socio_id, d.tipo, d.titulo, d.texto, d.estado, d.fecha, d.archivo_nombre, d.archivo_mime, d.created_at, s.nombre socio
+    FROM ro_socio_documentos d JOIN ro_socios s ON s.id = d.socio_id AND s.business_id = d.business_id
+    WHERE d.business_id = ? ORDER BY d.created_at DESC, d.id DESC`, c.businessId) }));
+  r.patch('/api/socios/documentos/:id', `manager:${MOD}`, async (c) => {
+    const { d } = await docOr404(c, c.params.id), b = await readJson(c.req), estado = String(b.estado || '');
+    if (!['emitido', 'rechazado'].includes(estado) || d.tipo === 'activacion' || d.tipo === 'recibida_otro_club') throw new HttpError(400, 'Estado de documento no válido');
+    const titulo = cast('titulo', 'text', b.titulo), texto = cast('texto', 'long', b.texto);
+    if (estado === 'emitido' && (!titulo || !texto)) throw new HttpError(400, 'Escribe el título y el texto antes de expedir la carta');
+    await c.env.DB.prepare('UPDATE ro_socio_documentos SET titulo = ?, texto = ?, estado = ?, fecha = ?, revisado_por = ?, updated_at = ? WHERE id = ? AND business_id = ?')
+      .bind(titulo || d.titulo, texto, estado, b.fecha ? cast('fecha', 'date', b.fecha) : d.fecha, c.session.user_id, Date.now(), d.id, c.businessId).run();
+    await audit(c, `${estado === 'emitido' ? 'Expidió' : 'Rechazó'} la solicitud «${d.titulo}» de un socio`, { modulo: MOD });
+    return json({ ok: true });
+  });
+  r.get('/api/socios/documentos/:id', `tenant:${MOD}`, async (c) => {
+    const { d, s } = await docOr404(c, c.params.id);
+    if (d.estado !== 'emitido') throw new HttpError(409, 'La carta aún no ha sido expedida');
+    return html(await cartaSocioHtml(c, s, d));
+  });
+  r.get('/api/socios/documentos/:id/archivo', `tenant:${MOD}`, async (c) => {
+    const { d } = await docOr404(c, c.params.id);
+    return servirArchivo(c, { key: d.archivo_key, mime: d.archivo_mime, nombre: d.archivo_nombre });
   });
 
   r.get('/api/socios/socios/:id/certificado', `tenant:${MOD}`, async (c) => {

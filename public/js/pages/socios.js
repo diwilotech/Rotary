@@ -1,5 +1,5 @@
 // Socios: arriba la Junta (con su cargo, en el orden oficial) y abajo los demás socios sin cargo. Ficha de cada socio con
-// botón «Activar» (genera el certificado de activación para descargar). Pestaña «Certificados»: todos (activación, junta y reconocimientos) y «Nueva activación».
+// botón «Activar» (genera el certificado de activación para descargar). Certificados propios, plantillas, cartas y documentos oficiales.
 DW.ready.then(async (me) => {
   if (!me.pageAllowed) return;
   const { api, esc, toast, modal, confirm } = window.App;
@@ -71,7 +71,7 @@ DW.ready.then(async (me) => {
     try { await api(s ? `/api/socios/socios/${s.id}` : '/api/socios/socios', { method: s ? 'PATCH' : 'POST', body: out }); toast(s ? 'Guardado' : 'Socio creado'); cargar(); } catch (x) { toast(x.message, false); }
   }
 
-  const certificado = (s) => window.open(`/api/socios/socios/${s.id}/certificado`, '_blank', 'noopener');
+  const certificado = (s) => { location.href = `/api/socios/socios/${s.id}/certificado`; };
   // Activar en el club: pide la fecha (por defecto hoy) y genera el certificado. My Rotary se registra aparte en la ficha.
   async function activar(s) {
     const out = await C.form({ title: `Activar a ${s.nombre} en el club`, fields: [{ k: 'fecha', label: 'Fecha de activación en el club', type: 'date', required: true, hint: 'queda en su certificado' }],
@@ -129,9 +129,15 @@ DW.ready.then(async (me) => {
         ${mio && me.correos ? '<div data-avisos-w class="dw-card p-2 mb-3"><div class="small fw-semibold mb-1"><i class="bi bi-bell me-1"></i>Mis avisos por correo</div><div data-avisos><span class="small text-body-secondary">Cargando…</span></div></div>' : ''}
         <div class="d-grid gap-1 mb-3">${linea('bi-briefcase', esc(s.profesion || ''))}${linea('bi-instagram', esc(s.instagram || ''))}</div>
         <div class="ro-h mt-0">Cargos y certificados</div><div class="small text-body-secondary mb-1">Su activación y los cargos de junta y reconocimientos que ha tenido en el club, cada uno con su certificado.</div>
-        <div class="d-grid gap-1 mb-3">${s.activado ? `<a class="ro-certl" href="/api/socios/socios/${s.id}/certificado" target="_blank" rel="noopener"><i class="bi bi-patch-check"></i><span class="flex-grow-1">Activación en el club</span><span class="small text-body-secondary">${C.day(s.activado_at)}</span></a>` : ''}
-          ${(d.certificados || []).map((k) => `<a class="ro-certl" href="/api/socios/certificados/${k.id}" target="_blank" rel="noopener"><i class="bi ${k.tipo === 'junta' ? 'bi-person-badge' : 'bi-award'}"></i><span class="flex-grow-1">${esc(k.tipo === 'junta' ? `${k.cargo || 'Junta'}${k.anio ? ` ${k.anio}-${k.anio + 1}` : ''}` : k.titulo || 'Reconocimiento')}</span><span class="small text-body-secondary">${C.day(k.fecha)}</span></a>`).join('')}
+        <div class="d-grid gap-1 mb-3">${s.activado ? `<a class="ro-certl" href="/api/socios/socios/${s.id}/certificado"><i class="bi bi-patch-check"></i><span class="flex-grow-1">Activación en el club</span><span class="small text-body-secondary">${C.day(s.activado_at)}</span></a>` : ''}
+          ${(d.certificados || []).map((k) => `<a class="ro-certl" href="/api/socios/certificados/${k.id}"><i class="bi ${k.tipo === 'junta' ? 'bi-person-badge' : 'bi-award'}"></i><span class="flex-grow-1">${esc(k.tipo === 'junta' ? `${k.cargo || 'Junta'}${k.anio ? ` ${k.anio}-${k.anio + 1}` : ''}` : k.titulo || 'Reconocimiento')}</span><span class="small text-body-secondary">${C.day(k.fecha)}</span></a>`).join('')}
           ${!s.activado && !(d.certificados || []).length ? '<span class="small text-body-secondary">Aún no tiene certificados.</span>' : ''}</div>
+        <div class="ro-h mt-0">Documentos oficiales del socio</div><div class="d-grid gap-1 mb-3">${(d.documentos || []).map((k) => {
+          const estado = { solicitado: 'Solicitud pendiente', emitido: 'Expedida', rechazado: 'No aprobada', recibido: 'Recibida' }[k.estado] || k.estado;
+          const href = k.estado === 'recibido' ? `/api/socios/documentos/${k.id}/archivo` : k.estado === 'emitido' ? `/api/socios/documentos/${k.id}` : '';
+          return href ? `<a class="ro-certl" href="${href}"><i class="bi ${k.estado === 'recibido' ? 'bi-paperclip' : 'bi-file-earmark-text'}"></i><span class="flex-grow-1">${esc(k.titulo)}</span><span class="small text-body-secondary">${estado} · ${C.day(k.fecha)}</span></a>`
+            : `<div class="ro-certl"><i class="bi bi-hourglass-split"></i><span class="flex-grow-1">${esc(k.titulo)}</span><span class="small text-body-secondary">${estado}</span></div>`;
+        }).join('') || '<span class="small text-body-secondary">Aún no tiene documentos adicionales.</span>'}</div>
         ${d.tareas.length ? `<div class="ro-h mt-0">Tareas</div><ul class="list-unstyled small mb-0">${d.tareas.slice(0, 8).map((t) => `<li class="d-flex gap-2 py-1 border-bottom"><i class="bi ${t.estado === 'hecha' ? 'bi-check-circle-fill text-success' : 'bi-circle'}"></i><span class="flex-grow-1">${esc(t.titulo)}</span><span class="text-body-secondary">${t.fecha_limite ? C.day(t.fecha_limite) : ''}</span></li>`).join('')}</ul>` : ''}
       </div>
       <div class="modal-footer border-0 flex-wrap gap-2 justify-content-start">
@@ -249,26 +255,109 @@ DW.ready.then(async (me) => {
 
   /* ---------- Certificados: activación (de cada socio), junta del año y reconocimientos ---------- */
   const RECONOC = ['Socio del año', 'Compromiso con el servicio', 'Liderazgo', 'Mejor proyecto del año', 'Compañerismo', 'Mérito rotario'];
+  const PLANTILLAS_BASE = [
+    { nombre: 'Activación (modelo actual)', titulo: 'Certificado de activación', texto: 'Por haber ingresado a {club} y cumplido con todo lo necesario para ser socio del club, comprometido con el servicio, el compañerismo y el liderazgo que promueve Rotary International.' },
+    { nombre: 'Servicio en junta (modelo actual)', titulo: 'Certificado de servicio', texto: 'Por haber servido como {cargo} de {club} durante el año rotario {anio}, con compromiso, liderazgo y espíritu de servicio.' },
+    { nombre: 'Reconocimiento (modelo actual)', titulo: 'Reconocimiento al servicio', texto: 'Por su compromiso con el servicio y su aporte a {club}.' },
+  ];
+  const TIPOS_DOCUMENTO = { activacion: 'Constancia de activación', patrocinio: 'Solicitud de patrocinio o presentación', agradecimiento: 'Carta de agradecimiento',
+    recomendacion: 'Carta de recomendación', renuncia_cargo: 'Renuncia al cargo', renuncia_club: 'Renuncia al club', recibida_otro_club: 'Carta recibida de otro club', otro: 'Solicitud de carta' };
+  let filtroCert = (() => { try { return localStorage.getItem('ro_certificados_filtro') || ''; } catch (_) { return ''; } })();
+
+  async function administrarPlantillas() {
+    const { el } = modal('<div class="modal-body p-4 text-body-secondary">Cargando plantillas…</div>', { size: 'modal-lg' });
+    const camposPlantilla = (p) => [{ k: 'nombre', label: 'Nombre para identificarla', type: 'text', required: true },
+      { k: 'titulo', label: 'Título que saldrá en el certificado', type: 'text', required: true },
+      { k: 'texto', label: 'Texto del certificado', type: 'long', required: true, full: true, hint: 'Puedes usar {socio}, {club}, {cargo}, {anio} y {fecha}.' }];
+    const guardarPlantilla = async (p, duplicar = false) => {
+      const out = await C.form({ title: p ? (duplicar ? 'Duplicar plantilla' : 'Editar plantilla') : 'Nueva plantilla', fields: camposPlantilla(p),
+        values: p ? { ...p, nombre: duplicar ? `Copia de ${p.nombre}` : p.nombre } : {}, okText: 'Guardar plantilla' });
+      if (!out) return;
+      try {
+        await api(p && !duplicar ? `/api/socios/certificados/plantillas/${p.id}` : '/api/socios/certificados/plantillas', { method: p && !duplicar ? 'PATCH' : 'POST', body: out });
+        toast(duplicar || !p ? 'Plantilla creada sin cambiar las anteriores' : 'Plantilla guardada');
+        await pintar();
+      } catch (x) { toast(x.message, false); }
+    };
+    const pintar = async () => {
+      let propias;
+      try { propias = (await api('/api/socios/certificados/plantillas')).rows; }
+      catch (x) { el.querySelector('.modal-content').innerHTML = `<div class="modal-body">${esc(x.message)}</div>`; return; }
+      el.querySelector('.modal-content').innerHTML = `<div class="modal-header"><h2 class="modal-title h5">Plantillas de certificados</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+        <div class="modal-body"><p class="small text-body-secondary">Los modelos actuales no se reemplazan. Duplica uno para crear tu versión. Variables: {socio}, {club}, {cargo}, {anio}, {fecha}.</p>
+        <div class="d-grid gap-2">${PLANTILLAS_BASE.map((p, i) => `<div class="d-flex align-items-center gap-2 border rounded-3 p-2"><span class="flex-grow-1"><b>${esc(p.nombre)}</b><span class="small text-body-secondary d-block">Modelo integrado; no se puede borrar</span></span><button class="btn btn-sm btn-outline-primary" data-dup-base="${i}">Duplicar</button></div>`).join('')}
+        ${propias.map((p) => `<div class="d-flex align-items-center gap-2 border rounded-3 p-2"><span class="flex-grow-1"><b>${esc(p.nombre)}</b><span class="small text-body-secondary d-block">${esc(p.titulo)}</span></span><button class="btn btn-sm btn-light" data-edit-tpl="${p.id}" aria-label="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light text-danger" data-delete-tpl="${p.id}" aria-label="Borrar"><i class="bi bi-trash"></i></button></div>`).join('') || '<div class="small text-body-secondary">Aún no has creado plantillas propias.</div>'}</div>
+        <button class="btn btn-primary mt-3" data-new-tpl><i class="bi bi-plus-lg me-1"></i>Nueva plantilla</button></div>`;
+      el.onclick = async (e) => {
+        if (e.target.closest('[data-new-tpl]')) return guardarPlantilla(null);
+        const dup = e.target.closest('[data-dup-base]'); if (dup) return guardarPlantilla(PLANTILLAS_BASE[+dup.dataset.dupBase], true);
+        const edit = e.target.closest('[data-edit-tpl]'); if (edit) return guardarPlantilla(propias.find((p) => String(p.id) === edit.dataset.editTpl));
+        const del = e.target.closest('[data-delete-tpl]');
+        if (del && await confirm({ title: '¿Borrar esta plantilla?', text: 'Los certificados ya expedidos no cambiarán.', ok: 'Borrar' })) {
+          try { await api(`/api/socios/certificados/plantillas/${del.dataset.deleteTpl}`, { method: 'DELETE' }); toast('Plantilla borrada'); await pintar(); } catch (x) { toast(x.message, false); }
+        }
+      };
+    };
+    await pintar();
+  }
+
+  async function expedirPlantilla() {
+    let plantillas;
+    try { plantillas = (await api('/api/socios/certificados/plantillas')).rows; } catch (x) { return toast(x.message, false); }
+    if (!plantillas.length) return toast('Primero duplica o crea una plantilla', false);
+    const elegibles = rows.filter((s) => ['activo', 'aspirante'].includes(s.estado));
+    if (!elegibles.length) return toast('No hay socios activos o aspirantes para expedir un certificado', false);
+    const out = await C.form({ title: 'Expedir certificado desde plantilla', fields: [
+      { k: 'socio_id', label: 'Socio', type: 'select', required: true, options: elegibles.map((s) => [s.id, s.nombre]) },
+      { k: 'plantilla_id', label: 'Plantilla', type: 'select', required: true, options: plantillas.map((p) => [p.id, p.nombre]) },
+      { k: 'fecha', label: 'Fecha de expedición', type: 'date', required: true },
+    ], values: { fecha: C.todayCo() }, okText: 'Expedir' });
+    if (!out) return;
+    try {
+      const r = await api('/api/socios/certificados', { method: 'POST', body: { ...out, tipo: 'plantilla' } });
+      location.href = `/api/socios/certificados/${r.id}`;
+    } catch (x) { toast(x.message, false); }
+  }
+
   async function pintarCertificados() {
     const el = view.querySelector('[data-lista]'); el.innerHTML = '<div class="dw-card text-body-secondary">Cargando…</div>';
-    let ks = []; try { ks = (await api('/api/socios/certificados')).rows; } catch (x) { el.innerHTML = `<div class="dw-card">${esc(x.message)}</div>`; return; }
+    let ks = [], documentos = [];
+    try { [ks, documentos] = await Promise.all([api('/api/socios/certificados').then((x) => x.rows), api('/api/socios/documentos').then((x) => x.rows)]); }
+    catch (x) { el.innerHTML = `<div class="dw-card">${esc(x.message)}</div>`; return; }
     const hoy = C.todayCo(), anioR = +hoy.slice(5, 7) >= 7 ? +hoy.slice(0, 4) : +hoy.slice(0, 4) - 1;
     // Las activaciones viven en cada socio: se suman a la lista para ver todos los certificados juntos
-    const acts = rows.filter((s) => s.activado).map((s) => ({ act: true, id: s.id, socio: s.nombre, tipo: 'activacion', fecha: s.activado_at }));
-    ks = [...acts, ...ks].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')) || a.socio.localeCompare(b.socio));
+    const acts = rows.filter((s) => s.activado).map((s) => ({ act: true, id: s.id, socio_id: s.id, socio: s.nombre, tipo: 'activacion', fecha: s.activado_at, clase: 'cert' }));
+    const propios = rows.find((s) => s.user_id === me.user.id);
+    if (!propios || !['mios', 'todos'].includes(filtroCert)) filtroCert = propios ? 'mios' : 'todos';
+    const opciones = propios ? `<option value="mios" ${filtroCert === 'mios' ? 'selected' : ''}>Solo los míos · todos los años</option>` : '';
+    const todos = [...acts, ...ks.map((k) => ({ ...k, clase: 'cert' })), ...documentos.map((k) => ({ ...k, clase: 'doc' }))]
+      .sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')) || a.socio.localeCompare(b.socio));
+    const lista = filtroCert === 'mios' && propios ? todos.filter((k) => k.socio_id === propios.id) : todos;
     const porActivar = rows.filter((s) => !s.activado && ['activo', 'aspirante'].includes(s.estado) && (s.junta || ['socio', 'honorario', 'aspirante'].includes(s.tipo_membresia)));
-    const tipoTxt = (k) => (k.tipo === 'activacion' ? 'Activación en el club' : k.tipo === 'junta' ? `Junta ${k.anio}-${k.anio + 1}${k.cargo ? ` · ${k.cargo}` : ''}` : `Reconocimiento · ${k.titulo}`);
+    const tipoTxt = (k) => k.clase === 'doc' ? `${TIPOS_DOCUMENTO[k.tipo] || 'Documento'} · ${k.titulo}` :
+      (k.tipo === 'activacion' ? 'Certificado de activación' : k.tipo === 'junta' ? `Junta ${k.anio}-${k.anio + 1}${k.cargo ? ` · ${k.cargo}` : ''}` : `${k.tipo === 'plantilla' ? 'Certificado' : 'Reconocimiento'} · ${k.titulo}`);
     const PUEDE = M && !RO_APP;
     el.innerHTML = `<div class="d-flex flex-wrap gap-2 mb-3 ro-acc">
+        ${PUEDE ? `<button class="btn btn-light" data-plantillas><i class="bi bi-files me-1"></i>Plantillas</button><button class="btn btn-outline-primary" data-expedir-plantilla><i class="bi bi-award me-1"></i>Expedir desde plantilla</button>` : ''}
         ${PUEDE ? `<button class="btn btn-primary" data-cact><i class="bi bi-patch-check me-1"></i>Nueva activación</button>` : ''}
-        <a class="btn btn-outline-primary" href="/api/socios/club/certificado" target="_blank" rel="noopener"><i class="bi bi-building-check me-1"></i>Certificado del club</a>
+        <a class="btn btn-outline-primary" href="/api/socios/club/certificado"><i class="bi bi-building-check me-1"></i>Certificado del club</a>
         ${PUEDE ? `<button class="btn btn-light" data-cclub><i class="bi bi-pencil me-1"></i>Datos del club</button>
         <button class="btn btn-outline-primary" data-cjunta><i class="bi bi-people-fill me-1"></i>Expedir a la junta ${anioR}-${anioR + 1}</button>
         <button class="btn btn-outline-primary" data-creco><i class="bi bi-award-fill me-1"></i>Nuevo reconocimiento</button>` : ''}</div>
-      ${ks.length ? window.App.table([{ label: 'Socio', main: true, html: (k) => esc(k.socio) }, { label: 'Certificado', html: (k) => `<i class="bi ${k.act ? 'bi-patch-check text-success' : k.tipo === 'junta' ? 'bi-people-fill text-primary' : 'bi-award-fill text-warning'} me-1"></i>${esc(tipoTxt(k))}` }, { label: 'Fecha', html: (k) => C.day(k.fecha) },
-        { label: '', cls: 'text-end text-nowrap', html: (k) => k.act ? `<button class="btn btn-sm btn-outline-primary" data-cert="${k.id}"><i class="bi bi-download me-1"></i>Ver</button>` : `<a class="btn btn-sm btn-outline-primary" href="/api/socios/certificados/${k.id}" target="_blank" rel="noopener"><i class="bi bi-download me-1"></i>Ver</a>${PUEDE ? ` <button class="btn btn-sm btn-light" data-cborrar="${k.id}" aria-label="Borrar"><i class="bi bi-trash"></i></button>` : ''}` }], ks)
-        : window.App.empty('bi-award', 'Aún no hay certificados. Activa a un socio o expide los de la junta.')}`;
+        <label class="d-flex align-items-center gap-2 ms-auto small">Mostrar
+          <select class="form-select form-select-sm w-auto" data-filtro-cert>${opciones}${PUEDE ? '<option value="todos">Todos los socios</option>' : ''}</select></label>
+      ${lista.length ? window.App.table([{ label: 'Socio', main: true, html: (k) => esc(k.socio) }, { label: 'Certificado / documento', html: (k) => `<i class="bi ${k.clase === 'doc' ? 'bi-file-earmark-text text-info' : k.tipo === 'activacion' ? 'bi-patch-check text-success' : k.tipo === 'junta' ? 'bi-people-fill text-primary' : 'bi-award-fill text-warning'} me-1"></i>${esc(tipoTxt(k))}${k.clase === 'doc' ? ` <span class="badge ${k.estado === 'emitido' || k.estado === 'recibido' ? 'text-bg-success' : k.estado === 'rechazado' ? 'text-bg-danger' : 'text-bg-warning'}">${k.estado === 'solicitado' ? 'En revisión' : k.estado === 'recibido' ? 'Recibida' : k.estado === 'emitido' ? 'Expedida' : 'No aprobada'}</span>` : ''}` }, { label: 'Fecha', html: (k) => C.day(k.fecha) },
+        { label: '', cls: 'text-end text-nowrap', html: (k) => k.clase === 'doc'
+          ? k.estado === 'recibido' ? `<a class="btn btn-sm btn-outline-primary" href="/api/socios/documentos/${k.id}/archivo"><i class="bi bi-paperclip me-1"></i>Abrir</a>`
+            : k.estado === 'emitido' ? `<a class="btn btn-sm btn-outline-primary" href="/api/socios/documentos/${k.id}"><i class="bi bi-download me-1"></i>Ver / PDF</a>`
+              : PUEDE ? `<button class="btn btn-sm btn-primary" data-doc-emit="${k.id}">Revisar</button> <button class="btn btn-sm btn-light text-danger" data-doc-rechazar="${k.id}">Rechazar</button>` : '—'
+          : k.act ? `<a class="btn btn-sm btn-outline-primary" href="/api/socios/socios/${k.id}/certificado"><i class="bi bi-download me-1"></i>Ver</a>`
+            : `<a class="btn btn-sm btn-outline-primary" href="/api/socios/certificados/${k.id}"><i class="bi bi-download me-1"></i>Ver</a>${PUEDE ? ` <button class="btn btn-sm btn-light" data-cborrar="${k.id}" aria-label="Borrar"><i class="bi bi-trash"></i></button>` : ''}` }], lista)
+        : window.App.empty('bi-award', filtroCert === 'mios' ? 'No tienes certificados o documentos recientes. El filtro conserva también tus anteriores.' : 'Aún no hay certificados ni documentos.')}`;
+    el.querySelector('[data-filtro-cert]')?.addEventListener('change', (e) => { filtroCert = e.target.value; try { localStorage.setItem('ro_certificados_filtro', filtroCert); } catch (_) {} pintarCertificados(); });
     el.onclick = async (e) => {
+      if (e.target.closest('[data-plantillas]')) return administrarPlantillas();
+      if (e.target.closest('[data-expedir-plantilla]')) return expedirPlantilla();
       if (e.target.closest('[data-cact]')) {
         if (!porActivar.length) return toast('Todos los socios del club ya están activados');
         const out = await C.form({ title: 'Nueva activación', fields: [{ k: 'socio_id', label: 'Socio', type: 'select', required: true, options: porActivar.map((s) => [s.id, s.nombre]) }], okText: 'Seguir' });
@@ -281,7 +370,7 @@ DW.ready.then(async (me) => {
           { k: 'pais', label: 'País', type: 'text' }, { k: 'distrito', label: 'Distrito', type: 'text', placeholder: '4271' }, { k: 'zona', label: 'Zona', type: 'text', placeholder: '25' },
           { k: 'patrocinador', label: 'Club rotario patrocinador', type: 'text', full: true, placeholder: 'Club Rotario de Medellín' }, { k: 'presidente_patrocinador', label: 'Presidencia del club patrocinador', type: 'text', full: true }], values: actual, okText: 'Guardar' });
         if (!out) return;
-        try { await api('/api/socios/club', { method: 'PUT', body: out }); toast('Datos del club guardados'); window.open('/api/socios/club/certificado', '_blank', 'noopener'); } catch (x) { toast(x.message, false); }
+        try { await api('/api/socios/club', { method: 'PUT', body: out }); toast('Datos del club guardados'); location.href = '/api/socios/club/certificado'; } catch (x) { toast(x.message, false); }
         return;
       }
       if (e.target.closest('[data-cjunta]')) {
@@ -296,7 +385,26 @@ DW.ready.then(async (me) => {
           { k: 'titulo', label: 'Reconocimiento', type: 'select', options: RECONOC.map((t) => [t, t]) }, { k: 'texto', label: 'Por qué se reconoce', type: 'long', placeholder: 'por su liderazgo en la jornada de servicio…' }, { k: 'fecha', label: 'Fecha', type: 'date', required: true }],
           values: { fecha: hoy, titulo: RECONOC[0] }, okText: 'Expedir' });
         if (!out) return;
-        try { const r = await api('/api/socios/certificados', { method: 'POST', body: { ...out, tipo: 'reconocimiento' } }); toast('Reconocimiento expedido'); window.open(`/api/socios/certificados/${r.id}`, '_blank', 'noopener'); pintarCertificados(); } catch (x) { toast(x.message, false); }
+        try { const r = await api('/api/socios/certificados', { method: 'POST', body: { ...out, tipo: 'reconocimiento' } }); toast('Reconocimiento expedido'); location.href = `/api/socios/certificados/${r.id}`; } catch (x) { toast(x.message, false); }
+        return;
+      }
+      const docEmitir = e.target.closest('[data-doc-emit]');
+      if (docEmitir) {
+        const d = documentos.find((x) => String(x.id) === docEmitir.dataset.docEmit);
+        const out = await C.form({ title: `Expedir ${d.titulo}`, fields: [
+          { k: 'titulo', label: 'Título de la carta', type: 'text', required: true },
+          { k: 'texto', label: 'Texto de la carta', type: 'long', required: true, full: true },
+          { k: 'fecha', label: 'Fecha de expedición', type: 'date', required: true },
+        ], values: { titulo: d.titulo, texto: d.texto || '', fecha: hoy }, okText: 'Expedir y guardar en la ficha' });
+        if (!out) return;
+        try { await api(`/api/socios/documentos/${d.id}`, { method: 'PATCH', body: { ...out, estado: 'emitido' } }); toast('Carta expedida y archivada en la ficha'); pintarCertificados(); } catch (x) { toast(x.message, false); }
+        return;
+      }
+      const docRechazar = e.target.closest('[data-doc-rechazar]');
+      if (docRechazar) {
+        const d = documentos.find((x) => String(x.id) === docRechazar.dataset.docRechazar);
+        if (!await confirm({ title: '¿Rechazar esta solicitud?', text: 'El socio verá el estado en su ficha.', ok: 'Rechazar' })) return;
+        try { await api(`/api/socios/documentos/${d.id}`, { method: 'PATCH', body: { estado: 'rechazado' } }); toast('Solicitud rechazada'); pintarCertificados(); } catch (x) { toast(x.message, false); }
         return;
       }
       const b = e.target.closest('[data-cborrar]');

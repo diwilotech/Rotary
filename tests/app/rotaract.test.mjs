@@ -19,6 +19,11 @@ export default async function ({ check, newBusiness, newMember }) {
   const act = await A.app(`/api/socios/socios/${ana.data.id}/activar`, { method: 'POST', body: { fecha: `${mes}-01` } });
   const cert = await A.app(`/api/socios/socios/${ana.data.id}/certificado`);
   check('Socios: activar (con su fecha) genera el certificado con firmas', act.data.activado_at === `${mes}-01` && cert.status === 200 && cert.data.text.includes('Ana Socia') && cert.data.text.includes('Camila Presidenta') && cert.data.text.includes('Socio del club desde') && cert.data.text.includes('socio del club'));
+  const cartaAct = (await A.app('/api/socios/documentos')).data.rows.find((x) => x.socio_id === ana.data.id && x.tipo === 'activacion');
+  const htmlAct = cartaAct && await A.app(`/api/socios/documentos/${cartaAct.id}`);
+  check('Socios: activa y archiva una constancia separada con rueda completa y botón para volver',
+    cartaAct?.estado === 'emitido' && htmlAct.status === 200 && htmlAct.data.text.includes('Volver a la app') && htmlAct.data.text.includes('Ana Socia')
+      && cert.data.text.includes('width="168"'));
   await A.app(`/api/socios/socios/${ana.data.id}`, { method: 'PATCH', body: { myrotary_id: '12345678', myrotary_at: `${mes}-02` } });
   const cert2 = await A.app(`/api/socios/socios/${ana.data.id}/certificado`);
   const anaR = (await A.app('/api/socios/socios')).data.rows.find((x) => x.id === ana.data.id);
@@ -264,6 +269,16 @@ export default async function ({ check, newBusiness, newMember }) {
   const cj = await A.app('/api/socios/certificados/junta', { method: 'POST', body: {} });
   const cj2 = await A.app('/api/socios/certificados/junta', { method: 'POST', body: {} });
   const cr = await A.app('/api/socios/certificados', { method: 'POST', body: { tipo: 'reconocimiento', socio_id: ana.data.id, titulo: 'Socio del año', texto: 'por su liderazgo' } });
+  const tp = await A.app('/api/socios/certificados/plantillas', { method: 'POST', body: { nombre: 'Servicio al club', titulo: 'Reconocimiento al servicio', texto: 'Reconocemos a {socio} por servir en {club}. <script>alert(1)</script>' } });
+  const tp2 = await A.app('/api/socios/certificados/plantillas', { method: 'POST', body: { nombre: 'Compañerismo', titulo: 'Compañerismo', texto: 'Por su compañerismo.' } });
+  const ct = await A.app('/api/socios/certificados', { method: 'POST', body: { tipo: 'plantilla', plantilla_id: tp.data.id, socio_id: ana.data.id } });
+  const customCert = await A.app(`/api/socios/certificados/${ct.data.id}`);
+  check('Certificados: plantillas nuevas se guardan por separado y su texto se escapa al expedir',
+    tp.status === 201 && tp2.status === 201 && (await A.app('/api/socios/certificados/plantillas')).data.rows.length === 2
+      && customCert.status === 200 && customCert.data.text.includes('Ana Socia') && customCert.data.text.includes('&lt;script&gt;alert(1)&lt;/script&gt;')
+      && (await A.app(`/api/socios/certificados/plantillas/${tp.data.id}`, { method: 'DELETE' })).status === 409
+      && (await B.app('/api/socios/certificados/plantillas')).data.rows.length === 0
+      && (await anaU.app('/api/socios/certificados/plantillas')).status === 403);
   const certs = (await A.app('/api/socios/certificados')).data.rows;
   const verJ = await A.app(`/api/socios/certificados/${certs.find((k) => k.tipo === 'junta')?.id}`), verR = await A.app(`/api/socios/certificados/${cr.data.id}`);
   check('Certificados: junta del año (una vez) y reconocimiento con su título', cj.data.creados >= 2 && cj2.data.creados === 0 && cr.status === 201 && verJ.data.text?.includes('Certificado de servicio') && verR.data.text?.includes('Socio del año') && verR.data.text.includes('por su liderazgo'), JSON.stringify(cj.data));
@@ -271,6 +286,26 @@ export default async function ({ check, newBusiness, newMember }) {
   const cclub = await A.app('/api/socios/club/certificado');
   check('Certificados: el del club (organización) lleva número, fundación y patrocinador', cclub.status === 200 && cclub.data.text.includes('Club No. 215847') && cclub.data.text.includes('Club Rotario Prueba') && cclub.data.text.includes('Certificado de organización'));
   check('Certificados: B no ve los de A y un socio no ve los de otro', (await B.app(`/api/socios/certificados/${cr.data.id}`)).status === 404 && (await anaU.app('/api/socios/certificados')).status === 403);
+  const userDoc = await newMember(A.id, 'staff'), userDocInfo = (await userDoc.app('/api/me')).data.user;
+  const memberDoc = await A.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Socio con documentos', email: userDocInfo.email } });
+  await userDoc.app('/api/lotuyo');
+  const reqCarta = await userDoc.app('/api/lotuyo/documentos', { method: 'POST', body: { tipo: 'recomendacion', texto: 'Recomendación para ingresar al club.' } });
+  const cartaArchivo = await userDoc.app(`/api/lotuyo/documentos/recibida?titulo=${encodeURIComponent('Carta del club vecino')}&fecha=${hoy}&nombre=carta.png`, { method: 'POST', body: PNGF, headers: raw });
+  const misDocs = (await userDoc.app('/api/lotuyo')).data.documentos;
+  check('Documentos del socio: solicita cartas y guarda archivos privados de otro club',
+    reqCarta.status === 201 && cartaArchivo.status === 201 && misDocs.some((x) => x.id === reqCarta.data.id && x.estado === 'solicitado')
+      && misDocs.some((x) => x.id === cartaArchivo.data.id && x.estado === 'recibido' && !('archivo_key' in x))
+      && (await userDoc.app(`/api/lotuyo/documentos/${cartaArchivo.data.id}/archivo`)).status === 200);
+  check('Documentos del socio: solo la persona y la junta ven sus cartas',
+    (await A.app(`/api/socios/documentos/${reqCarta.data.id}`)).status === 409
+      && (await anaU.app(`/api/socios/documentos/${cartaArchivo.data.id}/archivo`)).status === 404
+      && (await B.app(`/api/socios/documentos/${cartaArchivo.data.id}/archivo`)).status === 404);
+  const emitida = await A.app(`/api/socios/documentos/${reqCarta.data.id}`, { method: 'PATCH', body: { estado: 'emitido', titulo: 'Recomendación para ingresar al club', texto: 'Recomendamos a {socio} para ingresar a {club}.', fecha: hoy } });
+  const docHtml = await userDoc.app(`/api/socios/documentos/${reqCarta.data.id}`);
+  check('Documentos del socio: la junta revisa, expide y archiva la carta en su ficha',
+    emitida.status === 200 && docHtml.status === 200 && docHtml.data.text.includes('Socio con documentos') && docHtml.data.text.includes('Volver a la app')
+      && (await userDoc.app('/api/lotuyo')).data.documentos.some((x) => x.id === reqCarta.data.id && x.estado === 'emitido')
+      && (await A.app('/api/socios/socios/' + memberDoc.data.id + '/ficha')).data.documentos.some((x) => x.id === reqCarta.data.id));
 
   /* Reuniones: listas del año, invitados externos (y enlace público), acta por el orden del día */
   const rr = (await A.app('/api/reuniones/reuniones', { method: 'POST', body: { titulo: 'Reunión ordinaria', fecha: hoy, hora_ini: '19:00' } })).data;

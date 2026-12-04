@@ -1,5 +1,5 @@
-// «Lo tuyo»: la vista del socio que tiene la sesión (base: siempre disponible). Su carnet, sus tareas, sus reuniones
-// (confirmar), su asistencia, sus cuotas (reportar pago con comprobante) y su certificado de activación.
+// «Lo tuyo»: la vista del socio que tiene la sesión (base: siempre disponible). Su carnet, sus tareas, sus reuniones,
+// asistencia, cuotas, certificados, solicitudes de cartas y documentos archivados.
 //   GET   /api/lotuyo                 todo lo del socio
 //   GET   /api/lotuyo/carnet          datos del carnet   ·   PATCH /api/lotuyo/carnet { telefono, profesion, fecha_nacimiento, instagram }
 //   POST  /api/lotuyo/foto            (cuerpo = imagen)
@@ -12,6 +12,8 @@ import { activeModuleIds } from '../lib/modules.js';
 import { socioDeSesion, socioDeSesionOError, cartera, cargoOrden, ordenSocio, cargosTexto, certificadoHtml, certificadoEspecialHtml, logoOficial, anioRotario, anioRotarioDe } from '../lib/rotaract.js';
 import { subirFoto, subirFirma, quitarFirma } from './socios.js';
 import { nuevoPago, subirComprobante, servirComprobante, pagosDe } from './cuotas.js';
+import { guardarArchivo, borrarArchivo, servirArchivo } from '../lib/archivos.js';
+import { audit } from '../lib/audit.js';
 
 const TIPO = { socio: 'Socio', socio_externo: 'Socio externo', voluntario_invitado: 'Voluntario invitado', aspirante: 'Aspirante', honorario: 'Socio honorario' };
 
@@ -46,8 +48,11 @@ export function routes(r) {
     // Sus cuotas del año rotario mes a mes (los cuadritos de colores) y el valor de la cuota de este mes
     const [anio, per] = cuota ? await Promise.all([anioRotario(c, anioRotarioDe(hoy), s.id), one(c.env, 'SELECT monto FROM ro_periodos WHERE business_id = ? AND mes <= ? ORDER BY mes DESC LIMIT 1', c.businessId, hoy.slice(0, 7))]) : [null, null];
     if (cuota) Object.assign(cuota, { anio: anio.nombre, meses: anio.rows[0]?.celdas || [], valor_mes: per?.monto || null });
-    const certificados = await all(c.env, 'SELECT id, tipo, titulo, cargo, anio, fecha FROM ro_certificados WHERE business_id = ? AND socio_id = ? ORDER BY fecha DESC', c.businessId, s.id);
-    return json({ certificados, socio: await carnet(c, s), tareas, reuniones, asistencia: { total: asis.t || 0, presente: asis.p || 0, pct: asis.t ? Math.round((asis.p / asis.t) * 100) : null }, cuota, pagos: pagos.slice(0, 24), modulos: [...activos] });
+    const [certificados, documentos] = await Promise.all([
+      all(c.env, 'SELECT id, tipo, titulo, cargo, anio, fecha FROM ro_certificados WHERE business_id = ? AND socio_id = ? ORDER BY fecha DESC', c.businessId, s.id),
+      all(c.env, 'SELECT id, tipo, titulo, texto, estado, fecha, archivo_nombre, archivo_mime FROM ro_socio_documentos WHERE business_id = ? AND socio_id = ? ORDER BY created_at DESC, id DESC', c.businessId, s.id),
+    ]);
+    return json({ certificados, documentos, socio: await carnet(c, s), tareas, reuniones, asistencia: { total: asis.t || 0, presente: asis.p || 0, pct: asis.t ? Math.round((asis.p / asis.t) * 100) : null }, cuota, pagos: pagos.slice(0, 24), modulos: [...activos] });
   });
 
   r.get('/api/lotuyo/carnet', 'tenant', async (c) => {
@@ -88,5 +93,45 @@ export function routes(r) {
   r.get('/api/lotuyo/certificado', 'tenant', async (c) => {
     const s = await socioDeSesionOError(c);
     return new Response(await certificadoHtml(c, s), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+  });
+
+  const DOC_TITULOS = { patrocinio: 'Solicitud de patrocinio o presentación', agradecimiento: 'Carta de agradecimiento', recomendacion: 'Carta de recomendación', renuncia_cargo: 'Renuncia al cargo', renuncia_club: 'Renuncia al club', otro: 'Solicitud de carta' };
+  r.post('/api/lotuyo/documentos', 'tenant', async (c) => {
+    const s = await socioDeSesionOError(c), b = await readJson(c.req);
+    if (!(await activeModuleIds(c.env, c.businessId)).includes('socios')) throw new HttpError(403, 'El módulo de Socios no está activo');
+    const tipo = String(b.tipo || '');
+    if (!Object.hasOwn(DOC_TITULOS, tipo)) throw new HttpError(400, 'Tipo de solicitud no válido');
+    const titulo = tipo === 'otro' ? cast('titulo', 'text', b.titulo) : DOC_TITULOS[tipo];
+    if (!titulo) throw new HttpError(400, 'Escribe el tipo de carta que necesitas');
+    const ahora = Date.now(), fecha = cast('fecha', 'date', b.fecha || today());
+    const x = await c.env.DB.prepare(`INSERT INTO ro_socio_documentos
+      (business_id, socio_id, tipo, titulo, texto, estado, fecha, solicitado_por, creado_por, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 'solicitado', ?, ?, ?, ?, ?)`)
+      .bind(c.businessId, s.id, tipo, titulo, cast('texto', 'long', b.texto), fecha, c.session.user_id, c.session.user_id, ahora, ahora).run();
+    await audit(c, `Solicitó «${titulo}» para su ficha de socio`, { modulo: 'socios' });
+    return json({ id: x.meta.last_row_id }, 201);
+  });
+  r.post('/api/lotuyo/documentos/recibida', 'tenant', async (c) => {
+    const s = await socioDeSesionOError(c);
+    if (!(await activeModuleIds(c.env, c.businessId)).includes('socios')) throw new HttpError(403, 'El módulo de Socios no está activo');
+    const titulo = cast('titulo', 'text', c.url.searchParams.get('titulo'));
+    if (!titulo) throw new HttpError(400, 'Escribe el título de la carta recibida');
+    const f = await guardarArchivo(c, 'documentos-socios', { max: 5 * 1024 * 1024 }), ahora = Date.now(), fecha = cast('fecha', 'date', c.url.searchParams.get('fecha') || today());
+    try {
+      const x = await c.env.DB.prepare(`INSERT INTO ro_socio_documentos
+        (business_id, socio_id, tipo, titulo, estado, fecha, archivo_key, archivo_nombre, archivo_mime, creado_por, created_at, updated_at)
+        VALUES (?, ?, 'recibida_otro_club', ?, 'recibido', ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(c.businessId, s.id, titulo, fecha, f.key, f.nombre, f.mime, c.session.user_id, ahora, ahora).run();
+      await audit(c, 'Guardó una carta recibida de otro club en su ficha', { modulo: 'socios' });
+      return json({ id: x.meta.last_row_id }, 201);
+    } catch (error) {
+      await borrarArchivo(c.env, f.key);
+      throw error;
+    }
+  });
+  r.get('/api/lotuyo/documentos/:id/archivo', 'tenant', async (c) => {
+    const s = await socioDeSesionOError(c), d = await one(c.env, 'SELECT * FROM ro_socio_documentos WHERE id = ? AND business_id = ? AND socio_id = ?', Number(c.params.id) || 0, c.businessId, s.id);
+    if (!d) throw new HttpError(404, 'Documento no encontrado');
+    return servirArchivo(c, { key: d.archivo_key, mime: d.archivo_mime, nombre: d.archivo_nombre });
   });
 }

@@ -21,9 +21,31 @@ DW.ready.then(async (me) => {
     } catch (x) { toast(x.message, false); }
   }
 
+  async function solicitarDocumento() {
+    const out = await C.form({ title: 'Solicitar una carta a la junta', fields: [
+      { k: 'tipo', label: 'Tipo de carta', type: 'select', required: true, options: [['patrocinio', 'Patrocinio o presentación'], ['agradecimiento', 'Agradecimiento'], ['recomendacion', 'Recomendación para ingresar al club'], ['renuncia_cargo', 'Renuncia al cargo'], ['renuncia_club', 'Renuncia al club'], ['otro', 'Otra carta']] },
+      { k: 'titulo', label: 'Tipo de carta (si elegiste otra)', type: 'text', hint: 'Solo se usa para “Otra carta”.' },
+      { k: 'texto', label: '¿Para quién es y qué debe decir?', type: 'long', full: true, hint: 'La junta revisará la solicitud antes de expedir la carta.' },
+    ], okText: 'Enviar solicitud' });
+    if (!out) return;
+    try { await api('/api/lotuyo/documentos', { method: 'POST', body: out }); toast('Solicitud enviada a la junta'); cargar(); } catch (x) { toast(x.message, false); }
+  }
+
+  async function guardarCartaRecibida() {
+    const out = await C.form({ title: 'Guardar una carta recibida de otro club', fields: [
+      { k: 'titulo', label: 'Nombre o asunto de la carta', type: 'text', required: true },
+      { k: 'fecha', label: 'Fecha de la carta', type: 'date', required: true },
+    ], values: { fecha: C.todayCo() }, okText: 'Elegir archivo' });
+    if (!out) return;
+    const f = await RO.elegirArchivo('application/pdf,image/*');
+    if (!f) return;
+    const qs = new URLSearchParams({ titulo: out.titulo, fecha: out.fecha, nombre: f.name });
+    try { await RO.subir(`/api/lotuyo/documentos/recibida?${qs}`, f); toast('Carta guardada en tu ficha oficial'); cargar(); } catch (x) { toast(x.message, false); }
+  }
+
   async function cargar() {
     const [d, mc] = await Promise.all([api('/api/lotuyo'), api('/api/lotuyo/mis-certificados').catch(() => ({ rows: [] }))]);
-    const certs = mc.rows, CERT = { activacion: ['bi-patch-check-fill', '#17458f'], junta: ['bi-people-fill', '#F7A81B'], distrital: ['bi-star-fill', '#0067c8'], reconocimiento: ['bi-award-fill', '#D41367'] };
+    const certs = mc.rows, docs = d.documentos || [], CERT = { activacion: ['bi-patch-check-fill', '#17458f'], junta: ['bi-people-fill', '#F7A81B'], distrital: ['bi-star-fill', '#0067c8'], reconocimiento: ['bi-award-fill', '#D41367'], plantilla: ['bi-award-fill', '#D41367'] };
     if (!d.socio) {
       view.innerHTML = `<div class="dw-card">${window.App.empty('bi-person-badge', 'Tu usuario aún no está enlazado a una ficha de socio. Pídele a la junta que te dé acceso desde Socios con tu mismo correo.')}</div>`;
       return;
@@ -67,14 +89,22 @@ DW.ready.then(async (me) => {
           <div class="flex-grow-1"><b>Mi firma para los certificados</b><div class="small text-body-secondary">${s.tiene_firma ? 'Ya está guardada: sale en los certificados que firma tu cargo.' : 'Aún no la has puesto. Como eres de la junta, tu firma va en los certificados.'}</div>
           ${s.tiene_firma ? `<img src="/api/socios/firma/${s.id}?v=${Date.now()}" alt="Mi firma" style="max-height:48px;max-width:220px" class="mt-1">` : ''}</div>
           ${W ? `<button class="btn ${s.tiene_firma ? 'btn-outline-primary' : 'btn-primary'}" data-firma><i class="bi bi-pen me-1"></i>${s.tiene_firma ? 'Cambiar firma' : 'Poner mi firma'}</button>` : ''}</div></div>` : ''}
-        ${certs.length ? `<div class="col-12" id="lt-certificado"><div class="dw-card" style="border-left:4px solid #17458f"><div class="d-flex align-items-center gap-2"><div class="ro-h mt-0 flex-grow-1">Mis certificados</div><span class="small text-body-secondary">${certs.length} · de todos tus clubes y del distrito</span></div>
-          ${[...new Set(certs.map((k) => k.anio))].sort((a, b) => b - a).map((a) => `<div class="small fw-semibold text-uppercase text-body-secondary mt-2" style="letter-spacing:.08em">Año rotario ${a}-${a + 1}</div>
+        ${certs.length || docs.length ? `<div class="col-12" id="lt-certificado"><div class="dw-card" style="border-left:4px solid #17458f"><div class="d-flex flex-wrap align-items-center gap-2 mb-2"><div class="ro-h mt-0 flex-grow-1">Mis certificados y documentos oficiales</div><span class="small text-body-secondary">Solo los tuyos · incluye años anteriores</span>
+          ${W && d.modulos.includes('socios') ? '<button class="btn btn-sm btn-outline-primary" data-doc-solicitar><i class="bi bi-envelope-plus me-1"></i>Solicitar carta</button><button class="btn btn-sm btn-light" data-doc-recibido><i class="bi bi-upload me-1"></i>Guardar carta de otro club</button>' : ''}</div>
+          ${[...new Set(certs.map((k) => k.anio).filter(Boolean))].sort((a, b) => b - a).map((a) => `<div class="small fw-semibold text-uppercase text-body-secondary mt-2" style="letter-spacing:.08em">Año rotario ${a}-${a + 1}</div>
             ${certs.filter((k) => k.anio === a).map((k) => { const [ic, col] = CERT[k.tipo] || CERT.reconocimiento; return `<div class="d-flex align-items-center gap-3 flex-wrap py-2 border-bottom"><i class="bi ${ic} fs-3" style="color:${col}"></i>
               <div class="flex-grow-1 min-w-0"><b>${esc(k.titulo)}</b><div class="small text-body-secondary">${k.cargo ? `${esc(k.cargo)} · ` : ''}${esc(k.de)} · ${C.day(k.fecha)}</div></div>
-              <a class="btn btn-sm ${k.origen === 'distrito' ? 'btn-primary' : 'btn-outline-primary'}" href="/api/lotuyo/mis-certificados/${k.origen}/${k.id}" target="_blank" rel="noopener"><i class="bi bi-download me-1"></i>Ver / PDF</a></div>`; }).join('')}`).join('')}</div></div>` : ''}
+              <a class="btn btn-sm ${k.origen === 'distrito' ? 'btn-primary' : 'btn-outline-primary'}" href="/api/lotuyo/mis-certificados/${k.origen}/${k.id}"><i class="bi bi-download me-1"></i>Ver / PDF</a></div>`; }).join('')}`).join('')}
+          ${certs.filter((k) => !k.anio).map((k) => { const [ic, col] = CERT[k.tipo] || CERT.reconocimiento; return `<div class="d-flex align-items-center gap-3 flex-wrap py-2 border-bottom"><i class="bi ${ic} fs-3" style="color:${col}"></i><div class="flex-grow-1 min-w-0"><b>${esc(k.titulo)}</b><div class="small text-body-secondary">${esc(k.de)} · ${C.day(k.fecha)}</div></div><a class="btn btn-sm btn-outline-primary" href="/api/lotuyo/mis-certificados/${k.origen}/${k.id}">Ver / PDF</a></div>`; }).join('')}
+          ${docs.length ? `<div class="small fw-semibold text-uppercase text-body-secondary mt-3" style="letter-spacing:.08em">Cartas y solicitudes del club</div>${docs.map((x) => {
+            const estado = { solicitado: 'En revisión por la junta', emitido: 'Expedida', rechazado: 'No aprobada', recibido: 'Guardada en tu ficha' }[x.estado] || x.estado;
+            const href = x.estado === 'emitido' ? `/api/socios/documentos/${x.id}` : x.estado === 'recibido' ? `/api/lotuyo/documentos/${x.id}/archivo` : '';
+            return `<div class="d-flex align-items-center gap-3 flex-wrap py-2 border-bottom"><i class="bi ${x.tipo === 'activacion' ? 'bi-patch-check-fill' : x.estado === 'recibido' ? 'bi-paperclip' : 'bi-file-earmark-text'} fs-3 text-primary"></i><div class="flex-grow-1 min-w-0"><b>${esc(x.titulo)}</b><div class="small text-body-secondary">${estado} · ${C.day(x.fecha)}</div></div>
+              ${href ? `<a class="btn btn-sm btn-outline-primary" href="${href}">${x.estado === 'recibido' ? 'Abrir' : 'Ver / PDF'}</a>` : ''}</div>`;
+          }).join('')}` : ''}</div></div>` : ''}
       </div>`;
     if (!document.querySelector('nav.ro-club')) {   // botones de sección: llevan a cada bloque de la página
-      const SEC = [['yo', 'Resumen', 'bi-person'], ['reuniones', 'Reuniones', 'bi-calendar-event'], ['tareas', 'Tareas', 'bi-kanban'], ['cuotas', 'Cuotas', 'bi-wallet2'], ['certificado', 'Certificado', 'bi-patch-check']];
+      const SEC = [['yo', 'Resumen', 'bi-person'], ['reuniones', 'Reuniones', 'bi-calendar-event'], ['tareas', 'Tareas', 'bi-kanban'], ['cuotas', 'Cuotas', 'bi-wallet2'], ['certificado', 'Certificados', 'bi-patch-check']];
       RO.pills(SEC.filter(([k]) => k === 'yo' || document.getElementById(`lt-${k}`)).map(([k, l, ic]) => [k, l, `#${k}`, ic]), 'yo',
         (k) => (k === 'yo' ? window.scrollTo({ top: 0, behavior: 'smooth' }) : document.getElementById(`lt-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
     }
@@ -83,6 +113,8 @@ DW.ready.then(async (me) => {
   view.addEventListener('click', async (e) => {
     if (e.target.closest('[data-carnet]')) return window.DW.carnet?.();
     if (e.target.closest('[data-reportar]')) return reportar();
+    if (e.target.closest('[data-doc-solicitar]')) return solicitarDocumento();
+    if (e.target.closest('[data-doc-recibido]')) return guardarCartaRecibida();
     if (e.target.closest('[data-firma]')) { if (await RO.firmar('/api/lotuyo/firma', { titulo: 'Mi firma' })) cargar(); return; }
     const r = e.target.closest('[data-resp]');
     if (r) { try { await api(`/api/reuniones/reuniones/${r.dataset.r}/responder`, { method: 'POST', body: { respuesta: r.dataset.resp } }); toast('Respuesta guardada'); cargar(); } catch (x) { toast(x.message, false); } return; }

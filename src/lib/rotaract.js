@@ -395,11 +395,9 @@ async function hojaCertificado(c, d) {
   const globo = `<svg class="globo" viewBox="0 0 280 794" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <defs><pattern id="pt" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.3" fill="#fff" opacity=".18"/></pattern></defs>
     <rect width="280" height="794" fill="url(#pt)"/>
-    ${rueda ? `<svg x="-150" y="420" width="470" height="470" viewBox="316.77 8.78 144.12 144.22" opacity=".14">${rueda}</svg>` : ''}
+    ${rueda ? `<circle cx="140" cy="510" r="94" fill="#fff"/><svg x="56" y="426" width="168" height="168" viewBox="316.77 8.78 144.12 144.22">${rueda}</svg>` : ''}
     <circle cx="300" cy="120" r="190" fill="none" stroke="#D41367" stroke-width="26" opacity=".95"/>
     <circle cx="300" cy="120" r="150" fill="none" stroke="#F7A81B" stroke-width="5"/>
-    <circle cx="-40" cy="430" r="110" fill="#D41367" opacity=".22"/>
-    <circle cx="220" cy="560" r="46" fill="none" stroke="#F7A81B" stroke-width="5" opacity=".9"/>
     <path d="M0 330 L280 250" stroke="#fff" stroke-width="1.5" opacity=".25"/>
   </svg><div class="lema">Gente de acción</div>`;
   const firma = (f) => `<div class="firma"><div class="fimg">${f.img ? `<img src="${esc(f.img)}" alt="Firma">` : ''}</div><div class="l"></div><span class="rol">${esc(f.rol)}</span><b>${esc(f.nombre || '')}</b>
@@ -410,7 +408,7 @@ async function hojaCertificado(c, d) {
 @page{size:A4 landscape;margin:0}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 :root{--azul:#17458f;--celeste:#0067c8;--oro:#f7a81b;--rojo:#d41367;--gris:#3b4a57}
 body{margin:0;background:#e9edf4;color:#1d2433;font-family:'Open Sans',Arial,sans-serif}
-.bar{display:flex;justify-content:center;padding:12px}.bar button{border:0;border-radius:999px;padding:10px 20px;font:600 15px 'Open Sans',sans-serif;background:var(--azul);color:#fff;cursor:pointer}
+.bar{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;padding:12px}.bar button{border:0;border-radius:999px;padding:10px 20px;font:600 15px 'Open Sans',sans-serif;background:var(--azul);color:#fff;cursor:pointer}.bar .volver{background:#fff;color:var(--azul);border:1px solid var(--azul)}
 .hoja{width:297mm;height:210mm;margin:0 auto 20px;background:#fff;position:relative;overflow:hidden;display:flex;box-shadow:0 10px 40px rgba(23,69,143,.18)}
 .banda{width:74mm;flex:none;position:relative;overflow:hidden;background:linear-gradient(170deg,#0b2f63 0%,var(--azul) 45%,var(--celeste) 100%)}
 .banda:after{content:"";position:absolute;top:0;right:0;bottom:0;width:1.6mm;background:var(--oro)}
@@ -432,7 +430,7 @@ h1{margin:9mm 0 0;font:700 25pt 'Open Sans',sans-serif;color:var(--gris);letter-
 .cod{position:absolute;right:8mm;bottom:5mm;font:400 6.5pt 'Open Sans',sans-serif;color:#9aa1ae}
 @media print{body{background:#fff}.bar{display:none}.hoja{margin:0;box-shadow:none}}
 </style></head><body>
-<div class="bar"><button onclick="print()">Descargar PDF / Imprimir</button></div>
+<div class="bar"><button class="volver" onclick="if(history.length>1)history.back();else location.href='/'">Volver a la app</button><button onclick="print()">Descargar PDF / Imprimir</button></div>
 <div class="hoja"><div class="banda">${globo}</div>
  <div class="cuerpo">
   ${logo}
@@ -471,8 +469,30 @@ export async function certificadoEspecialHtml(c, socio, k) {
       cuerpo: `Por haber servido como <b>${esc(k.cargo || 'miembro de la junta directiva')}</b> de {club} durante el año rotario <b>${k.anio}-${k.anio + 1}</b>, con compromiso, liderazgo y espíritu de servicio.`,
       firmas: await firmasJunta(c, k.fecha), codigo: k.codigo || '' });
   }
+  if (k.tipo === 'plantilla') {
+    const cuerpo = esc(k.texto || '').replace(/\{(socio|cargo|anio|fecha)\}/g, (_, key) => esc(({ socio: socio.nombre, cargo: k.cargo || '', anio: k.anio ? `${k.anio}-${k.anio + 1}` : '', fecha: fechaLarga(k.fecha) })[key]))
+      .replace(/\n/g, '<br>');
+    return hojaCertificado(c, { titulo: k.titulo || 'Certificado', nombre: socio.nombre, detalle: `Expedido el ${fechaLarga(k.fecha)}`,
+      cuerpo, firmas: await firmasJunta(c, k.fecha), codigo: k.codigo || '' });
+  }
   return hojaCertificado(c, { titulo: `Reconocimiento · ${k.titulo || 'Al servicio'}`, nombre: socio.nombre, detalle: `Otorgado el ${fechaLarga(k.fecha)}`,
     cuerpo: esc(k.texto || 'Por su compromiso con el servicio y su aporte al club.').replace(/\n/g, '<br>'), firmas: await firmasJunta(c, k.fecha), codigo: k.codigo || '' });
+}
+
+export async function cartaSocioHtml(c, socio, documento) {
+  const biz = await one(c.env, 'SELECT name FROM businesses WHERE id = ?', c.businessId), club = biz?.name || 'Club';
+  const firmas = await firmasJunta(c, documento.fecha);
+  const texto = esc(documento.texto || '').replace(/\{(socio|club|fecha)\}/g, (_, key) => esc(({ socio: socio.nombre, club, fecha: fechaLarga(documento.fecha) })[key])).replace(/\n/g, '<br>');
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(documento.titulo)} · ${esc(socio.nombre)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet"><style>
+@page{size:A4;margin:20mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0;background:#eef1f5;color:#202938;font:12pt/1.65 'Open Sans',Arial,sans-serif}
+.bar{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;padding:12px}.bar button{border:0;border-radius:999px;padding:10px 20px;font:600 15px 'Open Sans',sans-serif;background:#17458f;color:#fff;cursor:pointer}.bar .volver{background:#fff;color:#17458f;border:1px solid #17458f}
+.hoja{max-width:210mm;min-height:250mm;margin:0 auto 20px;padding:22mm;background:#fff;box-shadow:0 10px 40px rgba(23,69,143,.14)}.marca{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #17458f;padding-bottom:12mm}.marca img{max-width:74mm;max-height:24mm}.marca .logo-of{height:24mm;width:auto;max-width:74mm}.marca .club{font:700 12pt 'Open Sans',sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#d41367}.fecha{text-align:right;color:#5d6673;font-size:10pt}.titulo{text-align:center;margin:20mm 0 15mm;font-size:19pt;color:#17458f}.texto{white-space:normal;min-height:85mm}.pie{display:flex;justify-content:space-around;gap:15mm;margin-top:24mm}.firma{width:75mm;min-height:22mm;padding-top:3mm;border-top:1px solid #45505e;text-align:center;font-size:10pt}.firma img{display:block;max-height:14mm;max-width:60mm;object-fit:contain;margin:0 auto 2mm}.firma b{display:block}
+@media print{body{background:#fff}.bar{display:none}.hoja{margin:0;padding:0;box-shadow:none}}
+</style></head><body><div class="bar"><button class="volver" onclick="if(history.length>1)history.back();else location.href='/'">Volver a la app</button><button onclick="print()">Descargar PDF / Imprimir</button></div>
+<article class="hoja"><header class="marca">${await logoOficial(c, club)}<div class="fecha">${esc(fechaLarga(documento.fecha))}</div></header>
+<h1 class="titulo">${esc(documento.titulo)}</h1><div class="texto">${texto}</div>
+<footer class="pie">${firmas.map((f) => `<div class="firma">${f.img ? `<img src="${esc(f.img)}" alt="Firma">` : ''}<span>${esc(f.rol)}</span><b>${esc(f.nombre)}</b></div>`).join('')}</footer></article></body></html>`;
 }
 // Certificado del distrito (servicio en un cargo distrital o reconocimiento). c = contexto del negocio del distrito.
 // Firman la Representación distrital y la Secretaría distrital del equipo de ese año.

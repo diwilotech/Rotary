@@ -5,7 +5,7 @@ Reglas: skill `diwilo-nueva-app` (partió de CD Academia) · Fecha: 2026-11-22 �
 
 ## Qué tiene (primera entrega)
 - **Club**
-  - **Socios:** la junta arriba con su cargo, en el orden oficial, y los demás socios abajo. Ficha 360, foto y acceso a la app.
+  - **Socios:** la junta arriba con su cargo, en el orden oficial, y los demás socios abajo. Ficha 360, foto y acceso a la app. Certificados con rueda oficial completa, plantillas independientes y documentos del socio archivados en su ficha; las solicitudes de cartas las revisa la junta.
   - **Activación:** botón **Activar** que genera el certificado de activación (código `RTC-…`) para descargar en PDF, y una pestaña con el estado de activación de cada socio.
   - **Reuniones:** calendario didáctico que abre en hoy («Estás aquí»). Muestra reuniones y eventos con color propio, distingue actividades de proyecto, agrupa las listas del año rotario de julio a junio, grafica reuniones/eventos/obras y asistencia/faltas por mes con escalas separadas, resume las actas pendientes y permite registrar temas de proyecto o tareas tratados en una reunión.
   - **Tareas:** kanban con responsable, fecha y checklist.
