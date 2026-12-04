@@ -12,6 +12,7 @@
 import { json, readJson, HttpError } from '../lib/http.js';
 import { db } from '../lib/db.js';
 import { userByEmail, userBusinesses, createSession, sessionCookie, sha256Hex, randomHex } from '../lib/auth.js';
+import { pendingBusinessNames } from './auth.js';
 import { clubDelToken, socioDelToken, clubPorId } from './registro.js';
 
 const PROVEEDORES = { google: 'Google' };
@@ -81,11 +82,21 @@ export function routes(r) {
   // El navegador llega con el pase: abre la sesión y entra al panel
   r.get('/api/auth/externo', 'public', async (c) => {
     const userId = await usarPase(c.env, new URL(c.req.url).searchParams.get('t'), 'entrar');
-    const inicio = new URL('/', c.req.url).toString();
-    if (!userId) return new Response(null, { status: 302, headers: { location: `${inicio}#ingreso=vencido` } });
+    const inicio = new URL('/', c.req.url);
+    if (!userId) {
+      inicio.hash = 'ingreso=vencido';
+      return new Response(null, { status: 302, headers: { location: inicio.toString(), 'cache-control': 'no-store' } });
+    }
     const bizs = await userBusinesses(c.env, userId);
+    if (!bizs.length) {
+      const pendientes = await pendingBusinessNames(c.env, userId);
+      if (pendientes.length) {
+        inicio.hash = new URLSearchParams({ ingreso: 'pendiente', club: pendientes.join(', ') }).toString();
+        return new Response(null, { status: 302, headers: { location: inicio.toString(), 'cache-control': 'no-store' } });
+      }
+    }
     const token = await createSession(c.env, userId, bizs.length === 1 ? bizs[0].id : null);
-    return new Response(null, { status: 302, headers: { location: inicio, 'set-cookie': sessionCookie(token, c.req), 'cache-control': 'no-store' } });
+    return new Response(null, { status: 302, headers: { location: inicio.toString(), 'set-cookie': sessionCookie(token, c.req), 'cache-control': 'no-store' } });
   });
 
   // Asociar una cuenta de Google al usuario de la sesión (para quien entra con un correo que no es el de Google)

@@ -311,7 +311,14 @@ if (window.top !== window.self) window.top.location.replace('/');
     else if (token) startInvite(token);
     else {
       show('login'); mountTurnstile('login');
-      if (h.has('ingreso')) { const e = $('login').querySelector('[data-err]'); if (e) e.textContent = 'El ingreso con Google venció. Intenta otra vez.'; history.replaceState(null, '', location.pathname); }
+      if (h.has('ingreso')) {
+        const e = $('login').querySelector('[data-err]'), estado = h.get('ingreso'), club = h.get('club');
+        if (e) e.textContent = estado === 'pendiente'
+          ? `Tu solicitud${club ? ` a ${club}` : ''} está esperando que la junta la apruebe. Te llegará un aviso.`
+          : estado === 'vencido' ? 'El ingreso con Google venció. Intenta otra vez.'
+            : 'No se pudo completar el ingreso con Google. Intenta de nuevo o entra con tu correo y contraseña.';
+        history.replaceState(null, '', location.pathname);
+      }
     }
   };
   addEventListener('hashchange', route);

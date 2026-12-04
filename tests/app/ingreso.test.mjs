@@ -51,6 +51,12 @@ export default async function ({ check, diwilo, client, newBusiness, TS_TOKEN })
   const rr = await L(`/api/registro/${rtok}`, { method: 'POST', body: { primer_nombre: 'Lucía', segundo_nombre: 'María', primer_apellido: 'Gómez', segundo_apellido: 'Ruiz', nombre_usual: 1, apellido_usual: 1,
     email: 'otro@ejemplo.com', documento: '99887766', fecha_nacimiento: '1999-05-05', password: '', google: gpase, consent: true, adult: true, turnstile: TS_TOKEN } });
   const lucia = (await K.app('/api/socios/solicitudes')).data.rows.find((x) => x.email === gmail);
+  const pPendiente = await diwilo('POST', '/ingreso-externo', { proveedor: 'google', sub: gsub, email: gmail, email_verificado: true });
+  const entradaPendiente = await client()(`/api/auth/externo?t=${pPendiente.data?.token}`);
+  const estadoPendiente = new URLSearchParams(new URL(entradaPendiente.headers.get('location')).hash.slice(1));
+  check('Registro con Google: si la solicitud sigue pendiente, explica que la junta debe aprobarla', rr.data.pendiente && entradaPendiente.status === 302
+    && estadoPendiente.get('ingreso') === 'pendiente' && estadoPendiente.get('club') === 'Club Ingreso'
+    && !entradaPendiente.headers.has('set-cookie'), JSON.stringify([rr.data, entradaPendiente.headers.get('location')]));
   await K.app(`/api/socios/solicitudes/${lucia?.id}/aprobar`, { method: 'POST', body: {} });
   const pL = await diwilo('POST', '/ingreso-externo', { proveedor: 'google', sub: gsub, email: gmail, email_verificado: true });
   await L(`/api/auth/externo?t=${pL.data?.token}`);

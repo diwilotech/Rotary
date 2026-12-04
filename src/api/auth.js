@@ -12,12 +12,16 @@ import { etiquetas } from '../lib/rotaract.js';
 // Versión de la política de tratamiento de datos que el usuario acepta (public/privacidad.html).
 export const POLICY_VERSION = '2026-10';
 
+export async function pendingBusinessNames(env, userId) {
+  return (await db(env).all("SELECT b.name FROM ro_socios s JOIN businesses b ON b.id = s.business_id WHERE s.user_id = ? AND s.aprobacion = 'pendiente'", userId)).map((x) => x.name);
+}
+
 // Abre sesión; si el usuario está en un solo negocio, lo deja elegido.
 export async function startSession(c, userId) {
   const businesses = await userBusinesses(c.env, userId), et = await etiquetas(c.env, businesses);
   const token = await createSession(c.env, userId, businesses.length === 1 ? businesses[0].id : null);
   // Solicitudes de ingreso que la junta aún no aprueba (para avisarle a quien entra y todavía no tiene club)
-  const pendientes = businesses.length ? [] : (await db(c.env).all("SELECT b.name FROM ro_socios s JOIN businesses b ON b.id = s.business_id WHERE s.user_id = ? AND s.aprobacion = 'pendiente'", userId)).map((x) => x.name);
+  const pendientes = businesses.length ? [] : await pendingBusinessNames(c.env, userId);
   return json({ ok: true, businesses: businesses.map((b) => ({ ...publicBusiness(b), ...et[b.id] })), pendientes }, 200, { 'set-cookie': sessionCookie(token, c.req) });
 }
 
