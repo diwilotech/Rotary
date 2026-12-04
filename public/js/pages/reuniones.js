@@ -24,22 +24,28 @@ DW.ready.then(async (me) => {
   acciones.querySelector('[data-nuevo]')?.addEventListener('click', () => editar(null, hoy));
 
   const proys = me.modules.some((x) => x.id === 'impacto') ? await RO.proyectos() : [];
-  const opcionesProyecto = (actual) => RO.optsProyectos(proys.filter((p) => p.estado === 'en_curso' || (actual && p.id === Number(actual))), actual);
-  const CAMPOS = [{ k: 'tipo', label: 'Tipo de actividad', type: 'select', options: [['reunion', 'Reunión del club'], ['evento', 'Evento'], ['obra', 'Obra (jornada de servicio)']] }, { k: 'titulo', label: 'Título', type: 'text', required: true },
+  const opcionesActividad = (actual) => [
+    ['reunion', 'Reunión del club'], ['evento', 'Evento'], ['obra', 'Obra (sin proyecto)'],
+    ...proys.filter((p) => p.estado === 'en_curso' || (actual && p.id === Number(actual))).map((p) => [`obra:${p.id}`, `Obra (${p.nombre})`]),
+  ];
+  const CAMPOS = [{ k: 'tipo', label: 'Actividad', type: 'select', options: opcionesActividad(null) }, { k: 'titulo', label: 'Título', type: 'text', required: true },
     { k: 'fecha', label: 'Fecha', type: 'date', required: true }, { k: 'estado', label: 'Estado', type: 'select', options: Object.entries(EST).map(([k, [, l]]) => [k, l]) },
     { k: 'hora_ini', label: 'Hora de inicio', type: 'text', placeholder: '19:00' }, { k: 'hora_fin', label: 'Hora de fin', type: 'text', placeholder: '21:00' },
     { k: 'modalidad', label: 'Modalidad', type: 'select', options: [['presencial', 'Presencial'], ['virtual', 'Virtual'], ['mixta', 'Mixta']] }, { k: 'lugar', label: 'Lugar', type: 'text', hint: 'dirección o enlace de Google Maps' },
     { k: 'enlace', label: 'Enlace (virtual)', type: 'url', full: true }, { k: 'descripcion', label: 'Qué se va a hacer', type: 'long' },
-    ...(proys.length ? [{ k: 'proyecto_id', label: 'Proyecto de Impacto (en curso)', type: 'select', options: opcionesProyecto(null), full: true, hint: 'la obra aparecerá en Actividades del proyecto' }] : []),
     { k: 'compromisos', label: 'Compromisos', type: 'long' }];
 
   // Fechas con mayúscula solo al inicio («Miércoles, 25 de noviembre», no «25 De Noviembre»)
   const cap = (t) => { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); };
   async function editar(r, fecha) {
-    const out = await C.form({ title: r ? `Editar ${ETQ[r.tipo] || 'evento'}` : 'Nuevo evento', fields: CAMPOS.map((f) => (f.k === 'proyecto_id' ? { ...f, options: opcionesProyecto(r?.proyecto_id) } : f)), values: r ? { ...r } : { tipo: 'reunion', fecha, estado: 'programada', modalidad: 'presencial' },
+    const tipoActual = r?.tipo === 'obra' && r.proyecto_id ? `obra:${r.proyecto_id}` : r?.tipo;
+    const out = await C.form({ title: r ? `Editar ${ETQ[r.tipo] || 'evento'}` : 'Nuevo evento', fields: CAMPOS.map((f) => (f.k === 'tipo' ? { ...f, options: opcionesActividad(r?.proyecto_id) } : f)), values: r ? { ...r, tipo: tipoActual } : { tipo: 'reunion', fecha, estado: 'programada', modalidad: 'presencial' },
       onDelete: r ? () => api(`/api/reuniones/reuniones/${r.id}`, { method: 'DELETE' }) : null });
     if (out === 'deleted') { toast('Borrada'); return cargar(); }
     if (!out) return;
+    const proyecto = /^obra:(\d+)$/.exec(out.tipo);
+    if (proyecto) { out.tipo = 'obra'; out.proyecto_id = Number(proyecto[1]); }
+    else out.proyecto_id = r?.tipo === 'obra' ? '' : (r?.proyecto_id || '');
     try { await api(r ? `/api/reuniones/reuniones/${r.id}` : '/api/reuniones/reuniones', { method: r ? 'PATCH' : 'POST', body: out }); toast('Guardado'); ym = out.fecha.slice(0, 7); cargar(); } catch (x) { toast(x.message, false); }
   }
 
