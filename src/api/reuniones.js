@@ -4,7 +4,8 @@
 //   PUT  /api/reuniones/reuniones/:id/asistencia   { marcas: [{ socio_id, presente: true|false|null }] }  (junta)
 //   POST /api/reuniones/reuniones/:id/responder    { respuesta: 'si'|'no' }  el socio de la sesión confirma
 //   GET  /api/reuniones/resumen
-//   GET  /api/reuniones/anio?anio=2026&tipo=reunion|evento   lista del año rotario (julio a junio) con asistencia, invitados y acta
+//   GET  /api/reuniones/anio?anio=2026&tipo=reunion|evento|obra   lista del año rotario; Obras incluye toda actividad de proyecto
+//   GET/POST /api/reuniones/reuniones/:id/temas-proyecto · GET /api/reuniones/proyectos/:id/tareas
 //   GET  /api/reuniones/orden                       orden del día que usa el club (el del distrito o el sugerido)
 //   GET/POST /api/reuniones/reuniones/:id/invitados · DELETE /api/reuniones/invitados/:id   invitados externos
 //   POST /api/reuniones/reuniones/:id/enlace        enlace público para que los externos se registren (/r/<token>)
@@ -36,7 +37,9 @@ export const ENTITIES = {
     // Correo a los socios (plantillas del distrito): convocatoria al crearla y aviso si se cancela
     afterCreate(c, id, row) { if (row.fecha >= today() && row.estado !== 'cancelada') avisar(c, 'reunion_nueva', 'todos', datosReunion(c, row)); },
     afterUpdate(c, id, row, before) { if (row.estado === 'cancelada' && before.estado !== 'cancelada' && (row.fecha || before.fecha) >= today()) avisar(c, 'reunion_cancelada', 'todos', datosReunion(c, { ...before, ...row })); },
-    async beforeDelete(c, before) { await c.env.DB.batch([c.env.DB.prepare('DELETE FROM ro_asistencia WHERE business_id = ? AND reunion_id = ?').bind(c.businessId, before.id), c.env.DB.prepare('DELETE FROM ro_reunion_invitados WHERE business_id = ? AND reunion_id = ?').bind(c.businessId, before.id)]); },
+    async beforeDelete(c, before) { await c.env.DB.batch([c.env.DB.prepare('DELETE FROM ro_asistencia WHERE business_id = ? AND reunion_id = ?').bind(c.businessId, before.id),
+      c.env.DB.prepare('DELETE FROM ro_reunion_invitados WHERE business_id = ? AND reunion_id = ?').bind(c.businessId, before.id),
+      c.env.DB.prepare('DELETE FROM ro_reunion_temas_proyecto WHERE business_id = ? AND reunion_id = ?').bind(c.businessId, before.id)]); },
     async decorate(c, rows) {
       if (!rows.length) return rows;
       // Por negocio (sin lista IN de ids: D1 acepta máx. 100 parámetros)
@@ -100,11 +103,43 @@ export function routes(r) {
   });
 
   const reunionOr404 = async (c, id) => { const x = await one(c.env, 'SELECT * FROM ro_reuniones WHERE id = ? AND business_id = ?', Number(id) || 0, c.businessId); if (!x) throw new HttpError(404, 'Reunión no encontrada'); return x; };
-  // Listas del año rotario (julio a junio): reuniones u eventos
+  // Listas del año rotario (julio a junio); Obras también incluye cualquier actividad anclada a un proyecto.
   r.get('/api/reuniones/anio', `tenant:${MOD}`, async (c) => {
     const anio = Number(c.url.searchParams.get('anio')) || anioRotarioDe(today()), tipo = TIPOS.includes(c.url.searchParams.get('tipo')) ? c.url.searchParams.get('tipo') : 'reunion';
-    const rows = await all(c.env, 'SELECT * FROM ro_reuniones WHERE business_id = ? AND tipo = ? AND fecha >= ? AND fecha < ? ORDER BY fecha, hora_ini', c.businessId, tipo, `${anio}-07-01`, `${anio + 1}-07-01`);
+    const filtro = tipo === 'obra' ? "(tipo = 'obra' OR proyecto_id IS NOT NULL)" : 'tipo = ?';
+    const args = tipo === 'obra' ? [c.businessId, `${anio}-07-01`, `${anio + 1}-07-01`] : [c.businessId, tipo, `${anio}-07-01`, `${anio + 1}-07-01`];
+    const rows = await all(c.env, `SELECT * FROM ro_reuniones WHERE business_id = ? AND ${filtro} AND fecha >= ? AND fecha < ? ORDER BY fecha, hora_ini`, ...args);
     return json({ anio, nombre: `${anio}-${anio + 1}`, rows: await ENTITIES.reuniones.decorate(c, rows) });
+  });
+  r.get('/api/reuniones/proyectos/:id/tareas', `tenant:${MOD}`, async (c) => {
+    const proyecto = await one(c.env, 'SELECT id FROM ro_proyectos WHERE id = ? AND business_id = ?', Number(c.params.id) || 0, c.businessId);
+    if (!proyecto) throw new HttpError(404, 'Proyecto no encontrado');
+    return json({ rows: await all(c.env, "SELECT id, titulo, estado, fecha_limite FROM ro_tareas WHERE business_id = ? AND proyecto_id = ? AND estado <> 'cancelada' ORDER BY estado = 'hecha', fecha_limite, titulo", c.businessId, proyecto.id) });
+  });
+  r.get('/api/reuniones/reuniones/:id/temas-proyecto', `tenant:${MOD}`, async (c) => {
+    const reunion = await api.get(c, 'reuniones', Number(c.params.id));
+    const rows = await all(c.env, `SELECT x.id, x.proyecto_id, p.nombre proyecto, x.tarea_id, COALESCE(t.titulo, x.tarea_titulo) tarea, x.texto, x.created_at
+      FROM ro_reunion_temas_proyecto x JOIN ro_proyectos p ON p.id = x.proyecto_id AND p.business_id = x.business_id
+      LEFT JOIN ro_tareas t ON t.id = x.tarea_id AND t.business_id = x.business_id
+      WHERE x.business_id = ? AND x.reunion_id = ? ORDER BY x.created_at, x.id`, c.businessId, reunion.id);
+    return json({ rows });
+  });
+  r.post('/api/reuniones/reuniones/:id/temas-proyecto', `manager:${MOD}`, async (c) => {
+    const reunion = await api.get(c, 'reuniones', Number(c.params.id)), b = await readJson(c.req);
+    const proyectoId = Number(b.proyecto_id) || 0, tareaId = Number(b.tarea_id) || null, texto = String(b.texto || '').trim();
+    if (!texto || texto.length > 5000) throw new HttpError(400, 'Escribe qué se habló del proyecto (máximo 5000 caracteres)');
+    const proyecto = await one(c.env, 'SELECT id FROM ro_proyectos WHERE id = ? AND business_id = ?', proyectoId, c.businessId);
+    if (!proyecto) throw new HttpError(400, 'Elige un proyecto del club');
+    const tarea = tareaId ? await one(c.env, "SELECT id, titulo FROM ro_tareas WHERE id = ? AND business_id = ? AND proyecto_id = ? AND estado <> 'cancelada'", tareaId, c.businessId, proyecto.id) : null;
+    if (tareaId && !tarea) throw new HttpError(400, 'La tarea no pertenece al proyecto o ya fue cancelada');
+    const q = await c.env.DB.prepare('INSERT INTO ro_reunion_temas_proyecto (business_id, reunion_id, proyecto_id, tarea_id, tarea_titulo, texto, creado_por, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(c.businessId, reunion.id, proyecto.id, tarea?.id || null, tarea?.titulo || null, texto, c.session.user_id, Date.now()).run();
+    return json({ id: q.meta.last_row_id }, 201);
+  });
+  r.delete('/api/reuniones/temas-proyecto/:id', `manager:${MOD}`, async (c) => {
+    const q = await c.env.DB.prepare('DELETE FROM ro_reunion_temas_proyecto WHERE id = ? AND business_id = ?').bind(Number(c.params.id) || 0, c.businessId).run();
+    if (!q.meta.changes) throw new HttpError(404, 'Tema tratado no encontrado');
+    return json({ ok: true });
   });
   r.get('/api/reuniones/orden', `tenant:${MOD}`, async (c) => json(await ordenDelDia(c.env, c.businessId)));
 

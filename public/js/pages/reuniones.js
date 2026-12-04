@@ -10,8 +10,11 @@ DW.ready.then(async (me) => {
   const view = document.querySelector('[data-view]'), acciones = document.querySelector('[data-acciones]');
   const M = me.canManage && !me.business.readOnly;
   const COLOR = { reunion: 'var(--dw-p)', evento: '#0067C8', obra: '#E08E0B' };
+  const COLOR_PROYECTO = '#7C3AED';
   const ETQ = { reunion: 'Reunión del club', evento: 'Evento', obra: 'Obra' };
   const ICO = { reunion: 'bi-people-fill', evento: 'bi-stars', obra: 'bi-hammer' };
+  const colorActividad = (r) => r?.proyecto_id ? COLOR_PROYECTO : COLOR[r?.tipo] || COLOR.reunion;
+  const etiquetaActividad = (r) => `${ETQ[r?.tipo] || 'Actividad'}${r?.proyecto ? ` · ${esc(r.proyecto)}` : ''}`;
   const EST = { programada: ['free', 'Programada'], confirmada: ['ok', 'Confirmada'], realizada: ['ok', 'Realizada'], cancelada: ['bad', 'Cancelada'] };
   const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   const mas = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -56,17 +59,27 @@ DW.ready.then(async (me) => {
 
   async function detalle(r) {
     const { el, m } = modal('<div class="modal-body p-4 text-body-secondary">Cargando…</div>', { size: 'modal-lg' });
-    let a; try { a = await api(`/api/reuniones/reuniones/${r.id}/asistencia`); } catch (x) { el.querySelector('.modal-body').textContent = x.message; return; }
+    let a, temas = [];
+    try { [a, temas] = await Promise.all([api(`/api/reuniones/reuniones/${r.id}/asistencia`), api(`/api/reuniones/reuniones/${r.id}/temas-proyecto`)]); }
+    catch (x) { el.querySelector('.modal-body').textContent = x.message; return; }
     const yo = a.rows.find((x) => (RO._yo || {}).id === x.socio_id);
     const conf = a.rows.filter((x) => x.respuesta === 'si'), no = a.rows.filter((x) => x.respuesta === 'no');
     const pasada = r.fecha <= hoy, yaPaso = r.fecha < hoy;
     const pres = a.rows.filter((x) => x.presente === 1);
-    el.querySelector('.modal-content').innerHTML = `<div class="modal-header border-0 pb-0" style="border-top:5px solid ${COLOR[r.tipo]}"><div><div class="small fw-semibold" style="color:${COLOR[r.tipo]}">${ETQ[r.tipo]} · ${cuando(r.fecha)}</div>
+    const pintarTemas = () => temas.length ? temas.map((t) => `<div class="d-flex gap-2 align-items-start py-2 border-bottom"><div class="flex-grow-1"><b>${esc(t.proyecto)}</b>${t.tarea ? `<div class="small text-body-secondary">Tarea: ${esc(t.tarea)}</div>` : ''}<div class="small mt-1" style="white-space:pre-wrap">${esc(t.texto)}</div></div>${M ? `<button type="button" class="btn btn-sm btn-light" data-tema-borrar="${t.id}" aria-label="Quitar tema"><i class="bi bi-x-lg"></i></button>` : ''}</div>`).join('') : '<p class="small text-body-secondary mb-0">Aún no se han registrado temas de proyectos.</p>';
+    const temasHtml = r.tipo === 'reunion' && proys.length ? `<section class="dw-card p-3 mb-3"><h3 class="h6 mb-2"><i class="bi bi-globe-americas me-1"></i>Proyectos tratados</h3>
+      ${M ? `<form class="row g-2 mb-2" data-tema-form><div class="col-md-6"><select class="form-select form-select-sm" name="proyecto_id" required><option value="">Elige un proyecto</option>${proys.map((p) => `<option value="${p.id}">${esc(p.nombre)} · ${esc(p.estado)}</option>`).join('')}</select></div>
+        <div class="col-md-6"><select class="form-select form-select-sm" name="tarea_id" disabled><option value="">Tema general del proyecto (opcional)</option></select></div>
+        <div class="col-12"><textarea class="form-control form-control-sm" name="texto" rows="2" maxlength="5000" placeholder="¿Qué se habló o acordó sobre el proyecto?" required></textarea></div>
+        <div class="col-12 text-end"><button class="btn btn-sm btn-primary"><i class="bi bi-plus-lg me-1"></i>Registrar tema</button></div></form>` : ''}
+      <div data-temas-list>${pintarTemas()}</div></section>` : '';
+    el.querySelector('.modal-content').innerHTML = `<div class="modal-header border-0 pb-0" style="border-top:5px solid ${colorActividad(r)}"><div><div class="small fw-semibold" style="color:${colorActividad(r)}">${etiquetaActividad(r)} · ${cuando(r.fecha)}</div>
         <h2 class="modal-title h5">${esc(r.titulo)}</h2><div class="small text-body-secondary">${cap(RO.fechaLarga(r.fecha))}${r.hora_ini ? ` · ${esc(r.hora_ini)}${r.hora_fin ? `–${esc(r.hora_fin)}` : ''}` : ''}</div></div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
       <div class="modal-body">
         <div class="d-flex flex-wrap gap-2 mb-3">${C.chip(...(EST[r.estado] || EST.programada))}<span class="badge rounded-pill text-bg-light text-capitalize">${esc(r.modalidad)}</span>${lugarHtml(r.lugar)}${r.enlace ? `<a class="small" href="${esc(r.enlace)}" target="_blank" rel="noopener"><i class="bi bi-camera-video me-1"></i>Entrar</a>` : ''}</div>
         ${r.descripcion ? `<div class="ro-h mt-0">Qué se va a hacer</div><p class="small" style="white-space:pre-wrap">${esc(r.descripcion)}</p>` : ''}
+        ${temasHtml}
         ${yo !== undefined && r.estado !== 'cancelada' && !pasada ? `<div class="dw-card p-2 mb-3 d-flex align-items-center gap-2 flex-wrap"><span class="small flex-grow-1">¿Vas a asistir?</span><button class="btn btn-sm ${yo.respuesta === 'si' ? 'btn-success' : 'btn-outline-success'}" data-resp="si">Sí, voy</button><button class="btn btn-sm ${yo.respuesta === 'no' ? 'btn-secondary' : 'btn-outline-secondary'}" data-resp="no">No puedo</button></div>` : ''}
         <div class="row g-2 mb-3"><div class="col-4"><div class="dw-card p-2 text-center"><div class="fs-5 fw-bold">${conf.length}</div><div class="small text-body-secondary">Confirmaron</div></div></div>
           <div class="col-4"><div class="dw-card p-2 text-center"><div class="fs-5 fw-bold">${no.length}</div><div class="small text-body-secondary">No van</div></div></div>
@@ -81,6 +94,40 @@ DW.ready.then(async (me) => {
           ${r.tiene_acta ? `<a class="btn btn-outline-primary" href="/api/reuniones/reuniones/${r.id}/acta" target="_blank" rel="noopener"><i class="bi bi-journal-text me-1"></i>Ver acta</a>` : ''}`}</div>
       </div>
       ${M ? '<div class="modal-footer border-0 pt-0"><button class="btn btn-light" data-editar><i class="bi bi-pencil me-1"></i>Editar</button></div>' : ''}`;
+    const formTema = el.querySelector('[data-tema-form]');
+    formTema?.elements.proyecto_id.addEventListener('change', async () => {
+      const sel = formTema.elements.tarea_id, proyectoId = Number(formTema.elements.proyecto_id.value);
+      sel.disabled = !proyectoId;
+      sel.innerHTML = '<option value="">Tema general del proyecto (opcional)</option>';
+      if (!proyectoId) return;
+      try {
+        const tareas = await api(`/api/reuniones/proyectos/${proyectoId}/tareas`);
+        sel.innerHTML = `<option value="">Tema general del proyecto (opcional)</option>${tareas.rows.map((t) => `<option value="${t.id}">${esc(t.titulo)} · ${esc(t.estado)}</option>`).join('')}`;
+      } catch (x) { toast(x.message, false); }
+    });
+    const recargarTemas = async () => {
+      temas = (await api(`/api/reuniones/reuniones/${r.id}/temas-proyecto`)).rows;
+      el.querySelector('[data-temas-list]').innerHTML = pintarTemas();
+      el.querySelectorAll('[data-tema-borrar]').forEach((b) => (b.onclick = async () => {
+        try { await api(`/api/reuniones/temas-proyecto/${b.dataset.temaBorrar}`, { method: 'DELETE' }); await recargarTemas(); }
+        catch (x) { toast(x.message, false); }
+      }));
+    };
+    formTema?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const f = ev.currentTarget, btn = f.querySelector('button[type="submit"], button:not([type])');
+      btn.disabled = true;
+      try {
+        await api(`/api/reuniones/reuniones/${r.id}/temas-proyecto`, { method: 'POST', body: { proyecto_id: f.elements.proyecto_id.value, tarea_id: f.elements.tarea_id.value, texto: f.elements.texto.value } });
+        f.elements.texto.value = ''; f.elements.tarea_id.value = '';
+        await recargarTemas(); toast('Tema del proyecto guardado');
+      } catch (x) { toast(x.message, false); }
+      finally { btn.disabled = false; }
+    });
+    el.querySelectorAll('[data-tema-borrar]').forEach((b) => (b.onclick = async () => {
+      try { await api(`/api/reuniones/temas-proyecto/${b.dataset.temaBorrar}`, { method: 'DELETE' }); await recargarTemas(); }
+      catch (x) { toast(x.message, false); }
+    }));
     el.querySelectorAll('[data-resp]').forEach((b) => (b.onclick = async () => { try { await api(`/api/reuniones/reuniones/${r.id}/responder`, { method: 'POST', body: { respuesta: b.dataset.resp } }); toast('Respuesta guardada'); m.hide(); cargar(); } catch (x) { toast(x.message, false); } }));
     el.querySelector('[data-editar]')?.addEventListener('click', () => { m.hide(); editar(r); });
     el.querySelector('[data-conducir]')?.addEventListener('click', () => { m.hide(); conducir(r); });
@@ -189,7 +236,7 @@ DW.ready.then(async (me) => {
           .ro-st button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ro-st button.on{background:var(--dw-p);border-color:var(--dw-p);color:#fff}.ro-st button.ok{border-color:#16a34a}.ro-st b{font-size:.7rem;opacity:.8}
           .ro-oi{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--bs-border-color)}.ro-oi-n{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;background:var(--dw-p);color:#fff;font-weight:700;font-size:.85rem}
           .ro-paso{animation:roIn .22s ease}@keyframes roIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}.ro-paso.atras{animation-name:roOut}@keyframes roOut{from{opacity:0;transform:translateX(-24px)}to{opacity:1;transform:none}}</style>
-        <div class="modal-header flex-column align-items-stretch gap-2"><div class="d-flex align-items-center gap-2"><div class="flex-grow-1"><div class="small fw-semibold" style="color:${COLOR[r.tipo] || COLOR.reunion}">${ETQ[r.tipo] || 'Reunión'} · ${esc(r.titulo)}</div>
+        <div class="modal-header flex-column align-items-stretch gap-2"><div class="d-flex align-items-center gap-2"><div class="flex-grow-1"><div class="small fw-semibold" style="color:${colorActividad(r)}">${etiquetaActividad(r)} · ${esc(r.titulo)}</div>
             <div class="small text-body-secondary"><span>${cap(RO.fechaLarga(r.fecha))}</span>${a.inicio ? ` · en curso desde las ${esc(a.inicio)}` : ''}${r.lugar ? ` · <a href="${esc(mapa(r.lugar))}" target="_blank" rel="noopener"><i class="bi bi-geo-alt"></i> ${/^https?:/i.test(r.lugar) ? 'Ubicación' : esc(r.lugar)}</a>` : ''}</div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
           <div class="progress" style="height:4px"><div class="progress-bar" style="width:${pct}%"></div></div>
           <div class="ro-st" data-st>${T.map(([t, ic], n) => (n === 0 ? '' : `<button type="button" class="${n === paso ? 'on' : ''} ${n > 0 && n <= N() && a.items[n - 1].hecho ? 'ok' : ''}" data-ir="${n}">${ic ? `<i class="bi ${ic}"></i>` : `<b>${n}</b>`}<span>${esc(t)}</span></button>`)).join('')}</div></div>
@@ -275,6 +322,16 @@ DW.ready.then(async (me) => {
     const hechas = lista.filter(pas), conLista = hechas.filter((x) => x.presentes > 0);
     const prom = conLista.length ? Math.round(conLista.reduce((t, x) => t + x.presentes, 0) / conLista.length) : null;
     const nombre = { evento: 'Eventos', obra: 'Obras' }[vista] || 'Reuniones';
+    const columnas = [{ label: 'Fecha', html: (x) => `<span>${cap(C.day(x.fecha))}</span>${x.hora_ini ? `<div class="small text-body-secondary">${esc(x.hora_ini)}</div>` : ''}` },
+      { label: ETQ[vista] || 'Reunión', main: true, html: (x) => `<a href="#" data-ev="${x.id}" class="ro-ltit" style="${x.proyecto_id ? `color:${COLOR_PROYECTO}` : ''}">${esc(x.titulo)}</a><div class="small text-body-secondary fw-normal">${x.lugar ? `<a class="ro-llug" href="${esc(mapa(x.lugar))}" target="_blank" rel="noopener"><i class="bi bi-geo-alt"></i> ${/^https?:/i.test(x.lugar) ? 'Ubicación' : esc(x.lugar)}</a>` : esc(x.modalidad || '')}${x.proyecto ? ` · <span style="color:${COLOR_PROYECTO}"><i class="bi bi-globe-americas"></i> ${esc(x.proyecto)}</span>` : ''}</div>` },
+      { label: 'Estado', html: (x) => C.chip(...(EST[x.estado] || EST.programada)) },
+      { label: 'Socios', cls: 'text-end', html: (x) => (x.presentes ? `<b>${x.presentes}</b>` : sinLista(x) ? '<span class="badge rounded-pill text-bg-light border" title="No se tomó asistencia">Sin lista</span>' : x.fecha >= hoy ? `<span class="small text-body-secondary">${x.confirmados} conf.</span>` : '—') },
+      { label: 'Externos', cls: 'text-end', html: (x) => x.invitados || '<span class="text-body-secondary">—</span>' }, { label: 'Acta', html: ACT }];
+    const porMes = Array.from({ length: 12 }, (_, i) => {
+      const d = new Date(Date.UTC(anio, 6 + i, 1)), mes = d.toISOString().slice(0, 7);
+      return { mes, nombre: cap(d.toLocaleDateString('es-CO', { month: 'long', year: 'numeric', timeZone: 'UTC' })), rows: lista.filter((x) => x.fecha.startsWith(mes)) };
+    }).filter((x) => x.rows.length);
+    const grupos = porMes.map((x) => `<section class="dw-card mb-3"><div class="d-flex align-items-center gap-2 mb-2"><h3 class="h6 mb-0 flex-grow-1">${x.nombre}</h3><span class="badge rounded-pill text-bg-light">${x.rows.length}</span></div>${window.App.table(columnas, x.rows)}</section>`).join('');
     const kpis = lista.length ? `<div class="ro-lkpis mb-3">${[
       [hechas.length, `${nombre.toLowerCase()} hechas`, 'bi-check2-circle', ''],
       [lista.filter((x) => x.fecha >= hoy && x.estado !== 'cancelada').length, 'por venir', 'bi-calendar-event', ''],
@@ -285,12 +342,7 @@ DW.ready.then(async (me) => {
     view.innerHTML = `${barra()}<div class="dw-card mb-3"><div class="d-flex align-items-center gap-2"><b class="flex-grow-1">${nombre} del año rotario ${anio}-${anio + 1}</b>
         <div class="btn-group btn-group-sm"><button class="btn btn-light" data-ay="-1" aria-label="Año anterior"><i class="bi bi-chevron-left"></i></button><button class="btn btn-light" data-ay="1" aria-label="Año siguiente"><i class="bi bi-chevron-right"></i></button></div></div>
         ${kpis}${conLista.length > 1 ? '<div class="small text-body-secondary mb-1">Asistencia por reunión</div><div data-asis></div>' : ''}</div>
-      ${lista.length ? window.App.table([{ label: 'Fecha', html: (x) => `<span>${cap(C.day(x.fecha))}</span>${x.hora_ini ? `<div class="small text-body-secondary">${esc(x.hora_ini)}</div>` : ''}` },
-        { label: ETQ[vista] || 'Reunión', main: true, html: (x) => `<a href="#" data-ev="${x.id}" class="ro-ltit">${esc(x.titulo)}</a><div class="small text-body-secondary fw-normal">${x.lugar ? `<a class="ro-llug" href="${esc(mapa(x.lugar))}" target="_blank" rel="noopener"><i class="bi bi-geo-alt"></i> ${/^https?:/i.test(x.lugar) ? 'Ubicación' : esc(x.lugar)}</a>` : esc(x.modalidad || '')}${x.proyecto ? ` · <i class="bi bi-globe-americas"></i> ${esc(x.proyecto)}` : ''}</div>` },
-        { label: 'Estado', html: (x) => C.chip(...(EST[x.estado] || EST.programada)) },
-        { label: 'Socios', cls: 'text-end', html: (x) => (x.presentes ? `<b>${x.presentes}</b>` : sinLista(x) ? '<span class="badge rounded-pill text-bg-light border" title="No se tomó asistencia">Sin lista</span>' : x.fecha >= hoy ? `<span class="small text-body-secondary">${x.confirmados} conf.</span>` : '—') },
-        { label: 'Externos', cls: 'text-end', html: (x) => x.invitados || '<span class="text-body-secondary">—</span>' }, { label: 'Acta', html: ACT }], lista)
-        : window.App.empty(ICO[vista] || 'bi-people', `No hay ${{ evento: 'eventos', obra: 'obras' }[vista] || 'reuniones'} en este año rotario.`)}`;
+      ${lista.length ? grupos : window.App.empty(ICO[vista] || 'bi-people', `No hay ${{ evento: 'eventos', obra: 'obras' }[vista] || 'reuniones'} en este año rotario.`)}`;
     const ab = view.querySelector('[data-asis]');
     if (ab) C.bars(ab, conLista.map((x) => ({ label: `${+x.fecha.slice(8)}/${+x.fecha.slice(5, 7)}`, a: x.presentes, b: x.invitados || 0 })), { la: 'Socios', lb: 'Externos', fmt: (n) => String(n || 0) });
   }
@@ -316,7 +368,7 @@ DW.ready.then(async (me) => {
       const ev = rows.filter((x) => x.fecha === f).sort((p, q) => String(p.hora_ini || '').localeCompare(String(q.hora_ini || '')));
       return `<td class="${f === hoy ? 'hoy' : ''} ${f.startsWith(ym) ? '' : 'fuera'} ${f < hoy ? 'ro-pasado' : ''} ${ev.length ? '' : 'vacio'}" data-f="${f}" data-dia="${DIAS[new Date(`${f}T12:00:00Z`).getUTCDay()]} ${+f.slice(8)}">
         <div class="dw-mes-n">${+f.slice(8)}</div>${f === hoy ? '<span class="ro-aqui">Estás aquí</span>' : ''}
-        ${ev.slice(0, 2).map((x) => `<a class="ro-evc${x.estado === 'cancelada' ? ' ro-cancel' : ''}" href="#" data-ev="${x.id}" style="--ev:${COLOR[x.tipo] || COLOR.reunion}" title="${esc([x.titulo, x.hora_ini, x.proyecto, x.lugar].filter(Boolean).join(' · '))}">
+        ${ev.slice(0, 2).map((x) => `<a class="ro-evc${x.estado === 'cancelada' ? ' ro-cancel' : ''}" href="#" data-ev="${x.id}" style="--ev:${colorActividad(x)}" title="${esc([x.titulo, x.hora_ini, x.proyecto, x.lugar].filter(Boolean).join(' · '))}">
           <span class="ro-evc-h"><i class="bi ${ICO[x.tipo] || ICO.reunion}"></i>${esc(x.hora_ini || ETQ[x.tipo] || '')}${x.mi_respuesta === 'si' ? '<i class="bi bi-check-circle-fill ms-auto" title="Vas"></i>' : ''}</span>
           <span class="ro-evc-t">${esc(x.titulo)}</span></a>`).join('')}
         ${ev.length > 2 ? `<a class="ro-evc-mas" href="#" data-ev="${ev[2].id}">+${ev.length - 2} más</a>` : ''}</td>`;
@@ -334,14 +386,14 @@ DW.ready.then(async (me) => {
         .ro-tl{list-style:none;padding:0;margin:0;border-left:2px solid var(--bs-border-color);margin-left:8px}.ro-tl li{position:relative;padding:0 0 14px 18px}.ro-tl li:before{content:"";position:absolute;left:-7px;top:4px;width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px var(--bs-body-bg)}</style>
       ${barra()}<div class="dw-card mb-3 ro-hoy-box"><div class="ro-hoy-dia"><span>${DIAS[new Date(`${hoy}T12:00:00Z`).getUTCDay()]}</span><b>${+hoy.slice(8)}</b></div>
         <div class="flex-grow-1"><div class="small text-body-secondary">Hoy es</div><div class="fw-semibold">${cap(RO.fechaLarga(hoy))}</div>
-        <div class="small mt-1">${prox ? `Próxima: <a href="#" data-ev="${prox.id}"><b>${esc(prox.titulo)}</b></a> · <span style="color:${COLOR[prox.tipo]}">${ETQ[prox.tipo]}</span> · <b>${cuando(prox.fecha)}</b>${prox.hora_ini ? ` a las ${esc(prox.hora_ini)}` : ''}` : 'No hay reuniones programadas.'}</div></div>
-        <div class="dw-legend m-0"><span><i style="background:${COLOR.reunion}"></i>Reuniones</span><span><i style="background:${COLOR.evento}"></i>Eventos</span><span><i style="background:${COLOR.obra}"></i>Obras</span></div></div>
+        <div class="small mt-1">${prox ? `Próxima: <a href="#" data-ev="${prox.id}"><b>${esc(prox.titulo)}</b></a> · <span style="color:${colorActividad(prox)}">${etiquetaActividad(prox)}</span> · <b>${cuando(prox.fecha)}</b>${prox.hora_ini ? ` a las ${esc(prox.hora_ini)}` : ''}` : 'No hay reuniones programadas.'}</div></div>
+        <div class="dw-legend m-0"><span><i style="background:${COLOR.reunion}"></i>Reuniones</span><span><i style="background:${COLOR.evento}"></i>Eventos</span><span><i style="background:${COLOR.obra}"></i>Obras</span><span><i style="background:${COLOR_PROYECTO}"></i>Actividad de proyecto</span></div></div>
       <div class="row g-3"><div class="col-lg-9"><div class="dw-card ro-cal">
         <div class="d-flex align-items-center gap-2 mb-3"><button class="btn btn-light" data-prev aria-label="Mes anterior"><i class="bi bi-chevron-left"></i></button>
           <b class="flex-grow-1 text-center fs-5">${cap(titulo)}</b>${ym !== hoy.slice(0, 7) ? '<button class="btn btn-outline-primary btn-sm" data-hoy><i class="bi bi-geo-alt-fill me-1"></i>Volver a hoy</button>' : ''}<button class="btn btn-light" data-next aria-label="Mes siguiente"><i class="bi bi-chevron-right"></i></button></div>
         <table class="dw-semana dw-mes" data-dt="off"><thead><tr>${['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((x) => `<th>${x}</th>`).join('')}</tr></thead>
         <tbody>${Array.from({ length: semanas }, (_, w) => { const dias = Array.from({ length: 7 }, (_, i) => mas(desde, w * 7 + i)); return `<tr class="${dias.some((f) => rows.some((x) => x.fecha === f)) ? '' : 'ro-vacia'}">${dias.map(celda).join('')}</tr>`; }).join('')}</tbody></table></div></div>
-        <div class="col-lg-3"><div class="dw-card"><div class="ro-h mt-0">Lo que viene</div>${proximas.length ? `<ul class="ro-tl">${proximas.slice(0, 8).map((x) => `<li style="--c:${COLOR[x.tipo]}"><a href="#" data-ev="${x.id}" class="fw-semibold d-block text-decoration-none">${esc(x.titulo)}</a><span class="small text-body-secondary">${cap(RO.fechaLarga(x.fecha))}${x.hora_ini ? ` · ${esc(x.hora_ini)}` : ''}</span><div class="small">${cuando(x.fecha)} · ${x.confirmados} confirmados</div></li>`).join('')}</ul>` : '<p class="small text-body-secondary mb-0">Nada programado.</p>'}</div>${resumenMes()}</div></div>`;
+        <div class="col-lg-3"><div class="dw-card"><div class="ro-h mt-0">Lo que viene</div>${proximas.length ? `<ul class="ro-tl">${proximas.slice(0, 8).map((x) => `<li style="--c:${colorActividad(x)}"><a href="#" data-ev="${x.id}" class="fw-semibold d-block text-decoration-none">${esc(x.titulo)}</a><span class="small text-body-secondary">${cap(RO.fechaLarga(x.fecha))}${x.hora_ini ? ` · ${esc(x.hora_ini)}` : ''}</span><div class="small">${etiquetaActividad(x)} · ${cuando(x.fecha)} · ${x.confirmados} confirmados</div></li>`).join('')}</ul>` : '<p class="small text-body-secondary mb-0">Nada programado.</p>'}</div>${resumenMes()}</div></div>`;
   }
 
   async function cargar() {

@@ -62,11 +62,33 @@ export default async function ({ check, newBusiness, newMember }) {
   /* Impacto */
   check('Impacto: externa sin financiador se rechaza', (await A.app('/api/impacto/proyectos', { method: 'POST', body: { nombre: 'Pinta', financiacion: 'externa' } })).status === 400);
   const p = await A.app('/api/impacto/proyectos', { method: 'POST', body: { nombre: 'Pinta Colombia', estado: 'en_curso', financiacion: 'doble', financiador: 'Alcaldía', monto_caja_mayor: 500000, monto_externo: 2000000, beneficiados: 145 } });
+  const propuesta = await A.app('/api/impacto/proyectos', { method: 'POST', body: { nombre: 'Proyecto propuesto', estado: 'propuesta' } });
+  const finalizado = await A.app('/api/impacto/proyectos', { method: 'POST', body: { nombre: 'Proyecto finalizado', estado: 'finalizado' } });
+  const linkedMeeting = await A.app('/api/reuniones/reuniones', { method: 'POST', body: { tipo: 'reunion', titulo: 'Reunión de proyecto', fecha: hoy, proyecto_id: propuesta.data.id } });
+  const linkedEvent = await A.app('/api/reuniones/reuniones', { method: 'POST', body: { tipo: 'evento', titulo: 'Evento de proyecto', fecha: hoy, proyecto_id: finalizado.data.id } });
+  const linkedWork = await A.app('/api/reuniones/reuniones', { method: 'POST', body: { tipo: 'obra', titulo: 'Obra de proyecto', fecha: hoy, proyecto_id: p.data.id } });
+  const anioRotario = +hoy.slice(5, 7) >= 7 ? +hoy.slice(0, 4) : +hoy.slice(0, 4) - 1;
+  const obrasAnuales = (await A.app(`/api/reuniones/anio?anio=${anioRotario}&tipo=obra`)).data.rows;
+  check('Reuniones: Obras del año incluye reuniones, eventos y obras de proyectos propuestos, activos y finalizados',
+    [linkedMeeting.data.id, linkedEvent.data.id, linkedWork.data.id].every((id) => obrasAnuales.some((x) => x.id === id)));
+  const tareaProyecto = await A.app('/api/tareas/tareas', { method: 'POST', body: { titulo: 'Preparar materiales', proyecto_id: propuesta.data.id } });
+  const tema = await A.app(`/api/reuniones/reuniones/${linkedMeeting.data.id}/temas-proyecto`, { method: 'POST', body: { proyecto_id: propuesta.data.id, tarea_id: tareaProyecto.data.id, texto: 'Se acordó preparar materiales antes de la jornada.' } });
+  const temasReunion = (await A.app(`/api/reuniones/reuniones/${linkedMeeting.data.id}/temas-proyecto`)).data.rows;
+  const detalleProyecto = (await A.app(`/api/impacto/proyectos/${propuesta.data.id}/detalle`)).data;
+  const temaEnProyecto = detalleProyecto.temas_proyecto.some((x) => String(x.reunion_id) === String(linkedMeeting.data.id) && x.texto.includes('preparar materiales'));
+  check('Reuniones: tema tratado queda ligado a reunión, proyecto y tarea', tema.status === 201 && temasReunion[0]?.proyecto === 'Proyecto propuesto' && temasReunion[0]?.tarea === 'Preparar materiales'
+    && temaEnProyecto, JSON.stringify({ status: tema.status, reunionId: linkedMeeting.data.id, temasReunion, temasProyecto: detalleProyecto.temas_proyecto }));
+  const tareaOtroProyecto = await A.app('/api/tareas/tareas', { method: 'POST', body: { titulo: 'Tarea de otro proyecto', proyecto_id: finalizado.data.id } });
+  check('Reuniones: no permite asociar una tarea de otro proyecto ni acceder desde otro club',
+    (await A.app(`/api/reuniones/reuniones/${linkedMeeting.data.id}/temas-proyecto`, { method: 'POST', body: { proyecto_id: propuesta.data.id, tarea_id: tareaOtroProyecto.data.id, texto: 'No corresponde' } })).status === 400
+      && (await B.app(`/api/reuniones/reuniones/${linkedMeeting.data.id}/temas-proyecto`)).status === 404);
+  check('Reuniones: un tema tratado se puede quitar', (await A.app(`/api/reuniones/temas-proyecto/${tema.data.id}`, { method: 'DELETE' })).status === 200
+    && (await A.app(`/api/reuniones/reuniones/${linkedMeeting.data.id}/temas-proyecto`)).data.rows.length === 0);
   check('Impacto: un beneficiario sin comunidad se rechaza', (await A.app('/api/impacto/beneficiarios', { method: 'POST', body: { nombre: 'Niña 1', proyecto_id: p.data.id } })).status === 400);
   await A.app('/api/impacto/alianzas', { method: 'POST', body: { nombre: 'Proquident', proyecto_id: p.data.id, estado: 'seguimiento' } });
   await A.app('/api/tareas/tareas', { method: 'POST', body: { titulo: 'Visita', proyecto_id: p.data.id } });
   await A.app('/api/cajas/movimientos', { method: 'POST', body: { caja: 'mayor', tipo: 'egreso', fecha: hoy, concepto: 'Pintura', monto: 120000, proyecto_id: p.data.id } });
-  const card = (await A.app('/api/impacto/tarjetas')).data.rows[0];
+  const card = (await A.app('/api/impacto/tarjetas')).data.rows.find((x) => x.id === p.data.id);
   check('Impacto: la tarjeta suma beneficiados, tareas, alianzas y gasto de la caja mayor', card.beneficiados_total === 145 && card.tareas === 1 && card.alianzas === 1 && card.gastado_caja_mayor === 120000 && card.financiacion === 'doble', JSON.stringify(card));
   check('Impacto: B no ve los proyectos de A', (await B.app('/api/impacto/tarjetas')).data.rows.length === 0);
 

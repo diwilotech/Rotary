@@ -198,7 +198,7 @@ export function routes(r) {
   r.get('/api/impacto/proyectos/:id/detalle', `tenant:${MOD}`, async (c) => {
     const [p] = await tarjetas(c, Number(c.params.id) || 0);
     if (!p) throw new HttpError(404, 'Proyecto no encontrado');
-    const [comunidad, beneficiarios, tareas, aportes, movimientos, docs] = await Promise.all([
+    const [comunidad, beneficiarios, tareas, aportes, movimientos, docs, temas_proyecto] = await Promise.all([
       p.comunidad_id ? one(c.env, 'SELECT * FROM ro_comunidades WHERE id = ? AND business_id = ?', p.comunidad_id, c.businessId) : null,
       all(c.env, `SELECT id, nombre, tipo, edad, autorizacion_datos, autorizacion_imagen, proyecto_id FROM ro_beneficiarios WHERE business_id = ? AND ${p.comunidad_id ? 'comunidad_id' : 'proyecto_id'} = ? ORDER BY nombre`, c.businessId, p.comunidad_id || p.id),
       all(c.env, "SELECT t.id, t.titulo, t.estado, t.fecha_limite, s.nombre responsable FROM ro_tareas t LEFT JOIN ro_socios s ON s.id = t.socio_id AND s.business_id = t.business_id WHERE t.business_id = ? AND t.proyecto_id = ? AND t.estado <> 'cancelada' ORDER BY t.estado = 'hecha', t.fecha_limite", c.businessId, p.id),
@@ -208,6 +208,10 @@ export function routes(r) {
       ['owner', 'admin'].includes(c.role) ? all(c.env, `SELECT m.id, m.caja, m.fecha, m.tipo, m.concepto, m.categoria, m.monto, m.observaciones, m.comprobante_key IS NOT NULL OR m.comprobante_url IS NOT NULL comprobante FROM ro_movimientos m
         WHERE m.business_id = ? AND m.proyecto_id = ? AND NOT EXISTS (SELECT 1 FROM ro_aporte_soportes s WHERE s.business_id = m.business_id AND s.movimiento_id = m.id) ORDER BY m.fecha DESC, m.id DESC`, c.businessId, p.id) : [],
       all(c.env, 'SELECT id, nombre, tipo, mime, url, archivo_key IS NOT NULL archivo, notas, created_at, updated_at FROM ro_proyecto_docs WHERE business_id = ? AND proyecto_id = ? ORDER BY created_at DESC', c.businessId, p.id),
+      all(c.env, `SELECT x.id, x.reunion_id, x.tarea_id, COALESCE(t.titulo, x.tarea_titulo) tarea, x.texto, x.created_at, r.titulo reunion, r.fecha
+        FROM ro_reunion_temas_proyecto x JOIN ro_reuniones r ON r.id = x.reunion_id AND r.business_id = x.business_id
+        LEFT JOIN ro_tareas t ON t.id = x.tarea_id AND t.business_id = x.business_id
+        WHERE x.business_id = ? AND x.proyecto_id = ? ORDER BY r.fecha DESC, x.created_at DESC`, c.businessId, p.id),
     ]);
     const soportes = await all(c.env, `SELECT s.id, s.aporte_id, s.fecha, COALESCE(m.monto, s.monto) monto, s.forma, s.notas, s.items, s.mime, s.archivo_key IS NOT NULL archivo, s.movimiento_id, m.caja, m.categoria
       FROM ro_aporte_soportes s LEFT JOIN ro_movimientos m ON m.id = s.movimiento_id AND m.business_id = s.business_id WHERE s.business_id = ? AND s.proyecto_id = ? ORDER BY s.fecha DESC, s.id DESC`, c.businessId, p.id);
@@ -216,7 +220,7 @@ export function routes(r) {
       (SELECT COUNT(*) FROM ro_asistencia a WHERE a.business_id = r.business_id AND a.reunion_id = r.id AND a.presente = 1) presentes,
       (SELECT COUNT(*) FROM ro_reunion_invitados i WHERE i.business_id = r.business_id AND i.reunion_id = r.id) invitados
       FROM ro_reuniones r WHERE r.business_id = ? AND r.proyecto_id = ? ORDER BY r.fecha DESC`, c.businessId, p.id);
-    return json({ proyecto: p, comunidad, beneficiarios, tareas, aportes, soportes, alianzas: aportes.filter((a) => a.origen === 'alianza'), movimientos, docs, actividades });
+    return json({ proyecto: p, comunidad, beneficiarios, tareas, aportes, soportes, alianzas: aportes.filter((a) => a.origen === 'alianza'), movimientos, docs, actividades, temas_proyecto });
   });
   r.get('/api/impacto/comunidades/:id/detalle', `tenant:${MOD}`, async (c) => {
     const id = Number(c.params.id) || 0;
