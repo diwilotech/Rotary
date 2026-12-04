@@ -396,8 +396,8 @@ DW.ready.then(async (me) => {
       ${barra()}<div class="dw-card mb-3 ro-hoy-box"><div class="ro-hoy-dia"><span>${DIAS[new Date(`${hoy}T12:00:00Z`).getUTCDay()]}</span><b>${+hoy.slice(8)}</b></div>
         <div class="flex-grow-1"><div class="small text-body-secondary">Hoy es</div><div class="fw-semibold">${cap(RO.fechaLarga(hoy))}</div>
         <div class="small mt-1">${prox ? `Próxima: <a href="#" data-ev="${prox.id}"><b>${esc(prox.titulo)}</b></a> · <span style="color:${colorActividad(prox)}">${etiquetaActividad(prox)}</span> · <b>${cuando(prox.fecha)}</b>${prox.hora_ini ? ` a las ${esc(prox.hora_ini)}` : ''}` : 'No hay reuniones programadas.'}</div></div>
-        <div class="dw-legend m-0 ro-cal-legend"><span class="ro-cal-legend-set"><b>Del club</b><span><i style="background:${COLOR.reunion}"></i>Reuniones</span><span><i style="background:${COLOR.evento}"></i>Eventos</span><span><i style="background:${COLOR.obra}"></i>Obras</span></span>
-          <span class="ro-cal-legend-set ro-cal-legend-project"><b>De proyectos</b><span><i style="background:${COLOR_PROYECTO}"></i>Actividad</span></span></div></div>
+        <div class="dw-legend m-0 ro-cal-legend"><span class="ro-cal-legend-set"><b>Del club</b><span><i style="background:${COLOR.reunion}"></i>Reuniones</span><span><i style="background:${COLOR.evento}"></i>Eventos</span></span>
+          <span class="ro-cal-legend-set ro-cal-legend-project"><b>De proyectos</b><span><i style="background:${COLOR.obra}"></i>Obras</span><span><i style="background:${COLOR_PROYECTO}"></i>Actividad</span></span></div></div>
       <div class="row g-3"><div class="col-lg-9"><div class="dw-card ro-cal">
         <div class="d-flex align-items-center gap-2 mb-3"><button class="btn btn-light" data-prev aria-label="Mes anterior"><i class="bi bi-chevron-left"></i></button>
           <b class="flex-grow-1 text-center fs-5">${cap(titulo)}</b>${ym !== hoy.slice(0, 7) ? '<button class="btn btn-outline-primary btn-sm" data-hoy><i class="bi bi-geo-alt-fill me-1"></i>Volver a hoy</button>' : ''}<button class="btn btn-light" data-next aria-label="Mes siguiente"><i class="bi bi-chevron-right"></i></button></div>
