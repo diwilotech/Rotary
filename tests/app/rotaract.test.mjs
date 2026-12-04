@@ -49,7 +49,8 @@ export default async function ({ check, newBusiness, newMember }) {
   const cal = await A.app(`/api/reuniones/calendario?desde=${mes}-01&hasta=${mes}-31`);
   check('Reuniones: el calendario trae reuniones y eventos', cal.data.rows.length === 2 && cal.data.rows.some((x) => x.tipo === 'evento'));
   const asis = await A.app(`/api/reuniones/reuniones/${reu.data.id}/asistencia`, { method: 'PUT', body: { marcas: [{ socio_id: ana.data.id, presente: true }, { socio_id: pres.data.id, presente: false }] } });
-  check('Reuniones: toma asistencia', asis.status === 200 && (await A.app('/api/reuniones/reuniones')).data.rows.find((x) => x.id === reu.data.id).presentes === 1);
+  const resumenAsis = (await A.app('/api/reuniones/reuniones')).data.rows.find((x) => x.id === reu.data.id);
+  check('Reuniones: toma asistencia y cuenta presentes, faltas y lista marcada', asis.status === 200 && resumenAsis.presentes === 1 && resumenAsis.ausentes === 1 && resumenAsis.tiene_asistencia === true);
   check('Reuniones: B no marca asistencia en A', (await B.app(`/api/reuniones/reuniones/${reu.data.id}/asistencia`, { method: 'PUT', body: { marcas: [] } })).status === 404);
 
   /* Tareas */

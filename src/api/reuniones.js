@@ -43,11 +43,12 @@ export const ENTITIES = {
     async decorate(c, rows) {
       if (!rows.length) return rows;
       // Por negocio (sin lista IN de ids: D1 acepta máx. 100 parámetros)
-      const [cnt, inv, prs] = await Promise.all([all(c.env, "SELECT reunion_id, SUM(respuesta = 'si') si, SUM(respuesta = 'no') no, SUM(presente = 1) presentes FROM ro_asistencia WHERE business_id = ? GROUP BY reunion_id", c.businessId),
+      const [cnt, inv, prs] = await Promise.all([all(c.env, "SELECT reunion_id, SUM(respuesta = 'si') si, SUM(respuesta = 'no') no, SUM(presente = 1) presentes, SUM(presente = 0) ausentes, SUM(presente IS NOT NULL) marcadas FROM ro_asistencia WHERE business_id = ? GROUP BY reunion_id", c.businessId),
         all(c.env, 'SELECT reunion_id, COUNT(*) n FROM ro_reunion_invitados WHERE business_id = ? GROUP BY reunion_id', c.businessId),
         rows.some((x) => x.proyecto_id) ? all(c.env, 'SELECT id, nombre FROM ro_proyectos WHERE business_id = ?', c.businessId) : []]);
       return rows.map((r) => { const k = cnt.find((x) => x.reunion_id === r.id) || {}; const { token: _t, ...x } = r;
-        return { ...x, proyecto: prs.find((p) => p.id === r.proyecto_id)?.nombre || null, confirmados: k.si || 0, declinaron: k.no || 0, presentes: k.presentes || 0, invitados: inv.find((y) => y.reunion_id === r.id)?.n || 0, tiene_acta: !!r.acta, enlace_registro: !!r.token }; });
+        return { ...x, proyecto: prs.find((p) => p.id === r.proyecto_id)?.nombre || null, confirmados: k.si || 0, declinaron: k.no || 0, presentes: k.presentes || 0, ausentes: k.ausentes || 0,
+          tiene_asistencia: !!k.marcadas, invitados: inv.find((y) => y.reunion_id === r.id)?.n || 0, tiene_acta: !!r.acta, enlace_registro: !!r.token }; });
     } },
 };
 

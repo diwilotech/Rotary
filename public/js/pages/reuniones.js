@@ -317,34 +317,43 @@ DW.ready.then(async (me) => {
   const barra = () => `<div class="d-flex flex-wrap gap-2 mb-3 ro-acc">${[['calendario', 'Calendario', 'bi-calendar3'], ['reunion', 'Reuniones del año', 'bi-people'], ['evento', 'Eventos del año', 'bi-stars'], ['obra', 'Obras del año', 'bi-hammer']].map(([k, l, ic]) => `<button type="button" class="btn btn-sm rounded-pill ${vista === k ? 'btn-primary' : 'btn-light'}" data-vista="${k}"><i class="bi ${ic} me-1"></i>${l}</button>`).join('')}</div>`;
   function pintarLista() {
     const pas = (x) => x.fecha < hoy && x.estado !== 'cancelada';
-    const sinActa = (x) => pas(x) && !x.tiene_acta, sinLista = (x) => pas(x) && !x.presentes;
+    const sinActa = (x) => pas(x) && !x.tiene_acta, sinLista = (x) => pas(x) && !x.tiene_asistencia;
     const ACT = (x) => (x.tiene_acta ? C.chip(x.acta_estado === 'aprobada' ? 'ok' : 'soon', x.acta_estado === 'aprobada' ? 'Aprobada' : 'Borrador') : sinActa(x) ? '<span class="badge rounded-pill text-bg-warning">Falta acta</span>' : '<span class="small text-body-secondary">—</span>');
-    const hechas = lista.filter(pas), conLista = hechas.filter((x) => x.presentes > 0);
+    const hechas = lista.filter(pas), conLista = hechas.filter((x) => x.tiene_asistencia);
     const prom = conLista.length ? Math.round(conLista.reduce((t, x) => t + x.presentes, 0) / conLista.length) : null;
+    const faltas = hechas.reduce((total, x) => total + (x.ausentes || 0), 0);
     const nombre = { evento: 'Eventos', obra: 'Obras' }[vista] || 'Reuniones';
+    const mesesCortos = ['Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun'];
+    const mesesRotarios = Array.from({ length: 12 }, (_, i) => {
+      const d = new Date(Date.UTC(anio, 6 + i, 1)), mes = d.toISOString().slice(0, 7);
+      return { mes, nombre: cap(d.toLocaleDateString('es-CO', { month: 'long', year: 'numeric', timeZone: 'UTC' })), corto: mesesCortos[i], rows: lista.filter((x) => x.fecha.startsWith(mes)) };
+    });
     const columnas = [{ label: 'Fecha', html: (x) => `<span>${cap(C.day(x.fecha))}</span>${x.hora_ini ? `<div class="small text-body-secondary">${esc(x.hora_ini)}</div>` : ''}` },
       { label: ETQ[vista] || 'Reunión', main: true, html: (x) => `<a href="#" data-ev="${x.id}" class="ro-ltit" style="${x.proyecto_id ? `color:${COLOR_PROYECTO}` : ''}">${esc(x.titulo)}</a><div class="small text-body-secondary fw-normal">${x.lugar ? `<a class="ro-llug" href="${esc(mapa(x.lugar))}" target="_blank" rel="noopener"><i class="bi bi-geo-alt"></i> ${/^https?:/i.test(x.lugar) ? 'Ubicación' : esc(x.lugar)}</a>` : esc(x.modalidad || '')}${x.proyecto ? ` · <span style="color:${COLOR_PROYECTO}"><i class="bi bi-globe-americas"></i> ${esc(x.proyecto)}</span>` : ''}</div>` },
       { label: 'Estado', html: (x) => C.chip(...(EST[x.estado] || EST.programada)) },
       { label: 'Socios', cls: 'text-end', html: (x) => (x.presentes ? `<b>${x.presentes}</b>` : sinLista(x) ? '<span class="badge rounded-pill text-bg-light border" title="No se tomó asistencia">Sin lista</span>' : x.fecha >= hoy ? `<span class="small text-body-secondary">${x.confirmados} conf.</span>` : '—') },
       { label: 'Externos', cls: 'text-end', html: (x) => x.invitados || '<span class="text-body-secondary">—</span>' }, { label: 'Acta', html: ACT }];
-    const porMes = Array.from({ length: 12 }, (_, i) => {
-      const d = new Date(Date.UTC(anio, 6 + i, 1)), mes = d.toISOString().slice(0, 7);
-      return { mes, nombre: cap(d.toLocaleDateString('es-CO', { month: 'long', year: 'numeric', timeZone: 'UTC' })), rows: lista.filter((x) => x.fecha.startsWith(mes)) };
-    }).filter((x) => x.rows.length);
+    const porMes = mesesRotarios.filter((x) => x.rows.length);
     const grupos = porMes.map((x) => `<section class="dw-card mb-3"><div class="d-flex align-items-center gap-2 mb-2"><h3 class="h6 mb-0 flex-grow-1">${x.nombre}</h3><span class="badge rounded-pill text-bg-light">${x.rows.length}</span></div>${window.App.table(columnas, x.rows)}</section>`).join('');
     const kpis = lista.length ? `<div class="ro-lkpis mb-3">${[
       [hechas.length, `${nombre.toLowerCase()} hechas`, 'bi-check2-circle', ''],
       [lista.filter((x) => x.fecha >= hoy && x.estado !== 'cancelada').length, 'por venir', 'bi-calendar-event', ''],
       [prom ?? '—', 'socios por reunión (promedio)', 'bi-people', ''],
+      [faltas, 'faltas registradas', 'bi-person-x-fill', faltas ? 'mal' : ''],
       [hechas.filter(sinActa).length, 'sin acta', 'bi-journal-x', hechas.filter(sinActa).length ? 'mal' : ''],
       [hechas.filter(sinLista).length, 'sin lista de asistencia', 'bi-person-x', hechas.filter(sinLista).length ? 'mal' : '']]
       .map(([v, l, ic, k]) => `<div class="ro-lk ${k}"><i class="bi ${ic}"></i><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : '';
+    const estadisticas = lista.length ? `<div class="row g-3 mb-3"><div class="col-lg-8"><div class="dw-card h-100"><div class="ro-h mt-0">Asistencia y faltas por mes</div><div class="small text-body-secondary mb-2">Año rotario: julio a junio</div><div data-asis></div></div></div>
+      <div class="col-lg-4"><div class="dw-card h-100"><div class="ro-h mt-0">Estadísticas del año</div>${kpis}</div></div></div>` : '';
     view.innerHTML = `${barra()}<div class="dw-card mb-3"><div class="d-flex align-items-center gap-2"><b class="flex-grow-1">${nombre} del año rotario ${anio}-${anio + 1}</b>
         <div class="btn-group btn-group-sm"><button class="btn btn-light" data-ay="-1" aria-label="Año anterior"><i class="bi bi-chevron-left"></i></button><button class="btn btn-light" data-ay="1" aria-label="Año siguiente"><i class="bi bi-chevron-right"></i></button></div></div>
-        ${kpis}${conLista.length > 1 ? '<div class="small text-body-secondary mb-1">Asistencia por reunión</div><div data-asis></div>' : ''}</div>
-      ${lista.length ? grupos : window.App.empty(ICO[vista] || 'bi-people', `No hay ${{ evento: 'eventos', obra: 'obras' }[vista] || 'reuniones'} en este año rotario.`)}`;
+      </div>${estadisticas}${lista.length ? grupos : window.App.empty(ICO[vista] || 'bi-people', `No hay ${{ evento: 'eventos', obra: 'obras' }[vista] || 'reuniones'} en este año rotario.`)}`;
     const ab = view.querySelector('[data-asis]');
-    if (ab) C.bars(ab, conLista.map((x) => ({ label: `${+x.fecha.slice(8)}/${+x.fecha.slice(5, 7)}`, a: x.presentes, b: x.invitados || 0 })), { la: 'Socios', lb: 'Externos', fmt: (n) => String(n || 0) });
+    if (ab) C.bars(ab, mesesRotarios.map((x) => {
+      const ocurridas = x.rows.filter(pas);
+      return { label: x.corto, a: ocurridas.reduce((total, r) => total + (r.presentes || 0), 0), b: ocurridas.reduce((total, r) => total + (r.ausentes || 0), 0) };
+    }),
+      { la: 'Asistieron', lb: 'Faltas', fmt: C.num });
   }
 
   // Columna derecha: cómo va el mes (cuántas reuniones, eventos y obras; asistencia) y las que ya pasaron sin acta
