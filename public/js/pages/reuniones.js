@@ -21,7 +21,7 @@ DW.ready.then(async (me) => {
   const lunes = (iso) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
   const mesMas = (ym, n) => { const d = new Date(`${ym}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
   const hoy = C.todayCo();
-  let ym = hoy.slice(0, 7), rows = [], proximas = [], vista = { '#reuniones': 'reunion', '#eventos': 'evento', '#obras': 'obra' }[location.hash] || 'calendario', anio = +hoy.slice(5, 7) >= 7 ? +hoy.slice(0, 4) : +hoy.slice(0, 4) - 1, lista = [];
+  let ym = hoy.slice(0, 7), rows = [], proximas = [], vista = { '#reuniones': 'reunion', '#eventos': 'evento', '#obras': 'obra' }[location.hash] || 'calendario', anio = +hoy.slice(5, 7) >= 7 ? +hoy.slice(0, 4) : +hoy.slice(0, 4) - 1, lista = [], listaAnual = [];
 
   if (M) acciones.innerHTML = '<button class="btn btn-primary" data-nuevo><i class="bi bi-plus-lg me-1"></i>Nuevo evento</button>';
   acciones.querySelector('[data-nuevo]')?.addEventListener('click', () => editar(null, hoy));
@@ -315,6 +315,24 @@ DW.ready.then(async (me) => {
     .ro-ltit{font-weight:600;color:var(--bs-body-color);text-decoration:none}.ro-ltit:hover{color:var(--dw-p)}.ro-llug{color:var(--bs-secondary-color);text-decoration:none}.ro-llug:hover{text-decoration:underline}</style>`);
   /* ---------- Listas del año rotario (julio a junio): reuniones y eventos ---------- */
   const barra = () => `<div class="d-flex flex-wrap gap-2 mb-3 ro-acc">${[['calendario', 'Calendario', 'bi-calendar3'], ['reunion', 'Reuniones del año', 'bi-people'], ['evento', 'Eventos del año', 'bi-stars'], ['obra', 'Obras del año', 'bi-hammer']].map(([k, l, ic]) => `<button type="button" class="btn btn-sm rounded-pill ${vista === k ? 'btn-primary' : 'btn-light'}" data-vista="${k}"><i class="bi ${ic} me-1"></i>${l}</button>`).join('')}</div>`;
+  const graficoLineas = (datos, series, titulo, ancho) => {
+    const w = Math.max(320, Math.round(ancho)), h = 230, left = 38, right = 10, top = 12, bottom = 32, plotW = w - left - right, plotH = h - top - bottom;
+    const max = Math.max(1, ...datos.flatMap((r) => series.map((s) => Number(r[s.key]) || 0)));
+    const ticks = [...new Set([0, Math.round(max / 2), max])];
+    const x = (i) => left + (datos.length > 1 ? i * plotW / (datos.length - 1) : plotW / 2);
+    const y = (v) => top + plotH - (Number(v) || 0) * plotH / max;
+    const grid = ticks.map((v) => `<g><line x1="${left}" y1="${y(v)}" x2="${w - right}" y2="${y(v)}" stroke="var(--bs-border-color)" stroke-opacity=".65"/><text x="${left - 8}" y="${y(v) + 4}" fill="var(--bs-secondary-color)" font-size="11" text-anchor="end">${v}</text></g>`).join('');
+    const meses = datos.map((r, i) => `<text x="${x(i)}" y="${h - 5}" fill="var(--bs-secondary-color)" font-size="11" text-anchor="middle">${esc(r.label)}</text>`).join('');
+    const lineas = series.map((s) => {
+      const points = datos.map((r, i) => `${x(i)},${y(r[s.key])}`).join(' ');
+      const dots = datos.map((r, i) => `<circle cx="${x(i)}" cy="${y(r[s.key])}" r="3.5" fill="${s.color}"><title>${esc(r.nombre)} · ${esc(s.label)}: ${esc(C.num(r[s.key] || 0))}</title></circle>`).join('');
+      return `<polyline points="${points}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>${dots}`;
+    }).join('');
+    return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(titulo)}" style="display:block;width:100%;height:auto"><title>${esc(titulo)}</title>${grid}${meses}${lineas}</svg>
+      <div class="dw-legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.label)}</span>`).join('')}</div>`;
+  };
+  let redibujarGraficos = () => {};
+  window.addEventListener('resize', () => { if (vista !== 'calendario') redibujarGraficos(); });
   function pintarLista() {
     const pas = (x) => x.fecha < hoy && x.estado !== 'cancelada';
     const sinActa = (x) => pas(x) && !x.tiene_acta, sinLista = (x) => pas(x) && !x.tiene_asistencia;
@@ -327,6 +345,11 @@ DW.ready.then(async (me) => {
     const mesesRotarios = Array.from({ length: 12 }, (_, i) => {
       const d = new Date(Date.UTC(anio, 6 + i, 1)), mes = d.toISOString().slice(0, 7);
       return { mes, nombre: cap(d.toLocaleDateString('es-CO', { month: 'long', year: 'numeric', timeZone: 'UTC' })), corto: mesesCortos[i], rows: lista.filter((x) => x.fecha.startsWith(mes)) };
+    });
+    const actividadPorMes = mesesRotarios.map((m) => {
+      const ocurridas = listaAnual.filter((x) => x.fecha.startsWith(m.mes) && pas(x));
+      return { label: m.corto, nombre: m.nombre, reuniones: ocurridas.filter((x) => x.tipo === 'reunion').length, eventos: ocurridas.filter((x) => x.tipo === 'evento').length,
+        obras: ocurridas.filter((x) => x.tipo === 'obra').length, presentes: ocurridas.reduce((total, x) => total + (x.presentes || 0), 0), ausentes: ocurridas.reduce((total, x) => total + (x.ausentes || 0), 0) };
     });
     const columnas = [{ label: 'Fecha', html: (x) => `<span>${cap(C.day(x.fecha))}</span>${x.hora_ini ? `<div class="small text-body-secondary">${esc(x.hora_ini)}</div>` : ''}` },
       { label: ETQ[vista] || 'Reunión', main: true, html: (x) => `<a href="#" data-ev="${x.id}" class="ro-ltit" style="${x.proyecto_id ? `color:${COLOR_PROYECTO}` : ''}">${esc(x.titulo)}</a><div class="small text-body-secondary fw-normal">${x.lugar ? `<a class="ro-llug" href="${esc(mapa(x.lugar))}" target="_blank" rel="noopener"><i class="bi bi-geo-alt"></i> ${/^https?:/i.test(x.lugar) ? 'Ubicación' : esc(x.lugar)}</a>` : esc(x.modalidad || '')}${x.proyecto ? ` · <span style="color:${COLOR_PROYECTO}"><i class="bi bi-globe-americas"></i> ${esc(x.proyecto)}</span>` : ''}</div>` },
@@ -342,16 +365,21 @@ DW.ready.then(async (me) => {
       [hechas.filter(sinActa).length, 'sin acta', 'bi-journal-x', hechas.filter(sinActa).length ? 'mal' : ''],
       [hechas.filter(sinLista).length, 'sin lista de asistencia', 'bi-person-x', hechas.filter(sinLista).length ? 'mal' : '']]
       .map(([v, l, ic, k]) => `<div class="ro-lk ${k}"><i class="bi ${ic}"></i><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : '';
-    const grafico = lista.length ? `<div class="dw-card mb-3"><div class="ro-h mt-0">Asistencia y faltas por mes</div><div class="small text-body-secondary mb-2">Año rotario: julio a junio</div><div data-asis></div></div>` : '';
+    const grafico = listaAnual.length ? `<div class="row g-3 mb-3"><div class="col-lg-7"><div class="dw-card h-100"><div class="ro-h mt-0">Actividades realizadas</div><div class="small text-body-secondary mb-2">Cantidad mensual · escala propia</div><div data-linea-actividades></div></div></div>
+      <div class="col-lg-5"><div class="dw-card h-100"><div class="ro-h mt-0">Asistencia</div><div class="small text-body-secondary mb-2">Personas registradas · escala propia</div><div data-linea-asistencia></div></div></div></div>` : '';
     view.innerHTML = `${barra()}<div class="dw-card mb-3"><div class="d-flex align-items-center gap-2"><b class="flex-grow-1">${nombre} del año rotario ${anio}-${anio + 1}</b>
         <div class="btn-group btn-group-sm"><button class="btn btn-light" data-ay="-1" aria-label="Año anterior"><i class="bi bi-chevron-left"></i></button><button class="btn btn-light" data-ay="1" aria-label="Año siguiente"><i class="bi bi-chevron-right"></i></button></div></div>
       ${kpis}</div>${grafico}${lista.length ? grupos : window.App.empty(ICO[vista] || 'bi-people', `No hay ${{ evento: 'eventos', obra: 'obras' }[vista] || 'reuniones'} en este año rotario.`)}`;
-    const ab = view.querySelector('[data-asis]');
-    if (ab) C.bars(ab, mesesRotarios.map((x) => {
-      const ocurridas = x.rows.filter(pas);
-      return { label: x.corto, a: ocurridas.reduce((total, r) => total + (r.presentes || 0), 0), b: ocurridas.reduce((total, r) => total + (r.ausentes || 0), 0) };
-    }),
-      { la: 'Asistieron', lb: 'Faltas', fmt: C.num });
+    redibujarGraficos = () => {
+      const actividades = view.querySelector('[data-linea-actividades]'), asistencia = view.querySelector('[data-linea-asistencia]');
+      if (actividades) actividades.innerHTML = graficoLineas(actividadPorMes, [
+        { key: 'reuniones', label: 'Reuniones', color: COLOR.reunion }, { key: 'eventos', label: 'Eventos', color: COLOR.evento }, { key: 'obras', label: 'Obras', color: COLOR.obra },
+      ], 'Reuniones, eventos y obras realizadas por mes', actividades.clientWidth);
+      if (asistencia) asistencia.innerHTML = graficoLineas(actividadPorMes, [
+        { key: 'presentes', label: 'Asistieron', color: '#15803D' }, { key: 'ausentes', label: 'Faltas', color: '#DC2626' },
+      ], 'Asistencia y faltas por mes', asistencia.clientWidth);
+    };
+    redibujarGraficos();
   }
 
   // Columna derecha: cómo va el mes (cuántas reuniones, eventos y obras; asistencia) y las que ya pasaron sin acta
@@ -407,7 +435,10 @@ DW.ready.then(async (me) => {
   }
 
   async function cargar() {
-    if (vista !== 'calendario') { lista = (await api(`/api/reuniones/anio?anio=${anio}&tipo=${vista}`)).rows; return pintarLista(); }
+    if (vista !== 'calendario') {
+      const [d, anual] = await Promise.all([api(`/api/reuniones/anio?anio=${anio}&tipo=${vista}`), api(`/api/reuniones/anio?anio=${anio}&tipo=todos`)]);
+      lista = d.rows; listaAnual = anual.rows; return pintarLista();
+    }
     const desde = lunes(`${ym}-01`), hasta = mas(lunes(mas(`${mesMas(ym, 1)}-01`, -1)), 6);
     const [d, p] = await Promise.all([api(`/api/reuniones/calendario?desde=${desde}&hasta=${hasta}`), api(`/api/reuniones/calendario?desde=${hoy}&hasta=${mas(hoy, 120)}`)]);
     rows = d.rows; proximas = p.rows.filter((x) => x.estado !== 'cancelada');

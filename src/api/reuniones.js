@@ -4,7 +4,7 @@
 //   PUT  /api/reuniones/reuniones/:id/asistencia   { marcas: [{ socio_id, presente: true|false|null }] }  (junta)
 //   POST /api/reuniones/reuniones/:id/responder    { respuesta: 'si'|'no' }  el socio de la sesión confirma
 //   GET  /api/reuniones/resumen
-//   GET  /api/reuniones/anio?anio=2026&tipo=reunion|evento|obra   lista del año rotario; Obras incluye toda actividad de proyecto
+//   GET  /api/reuniones/anio?anio=2026&tipo=reunion|evento|obra|todos   lista del año rotario
 //   GET/POST /api/reuniones/reuniones/:id/temas-proyecto · GET /api/reuniones/proyectos/:id/tareas
 //   GET  /api/reuniones/orden                       orden del día que usa el club (el del distrito o el sugerido)
 //   GET/POST /api/reuniones/reuniones/:id/invitados · DELETE /api/reuniones/invitados/:id   invitados externos
@@ -106,9 +106,10 @@ export function routes(r) {
   const reunionOr404 = async (c, id) => { const x = await one(c.env, 'SELECT * FROM ro_reuniones WHERE id = ? AND business_id = ?', Number(id) || 0, c.businessId); if (!x) throw new HttpError(404, 'Reunión no encontrada'); return x; };
   // Listas del año rotario (julio a junio); Obras también incluye cualquier actividad anclada a un proyecto.
   r.get('/api/reuniones/anio', `tenant:${MOD}`, async (c) => {
-    const anio = Number(c.url.searchParams.get('anio')) || anioRotarioDe(today()), tipo = TIPOS.includes(c.url.searchParams.get('tipo')) ? c.url.searchParams.get('tipo') : 'reunion';
-    const filtro = tipo === 'obra' ? "(tipo = 'obra' OR proyecto_id IS NOT NULL)" : 'tipo = ?';
-    const args = tipo === 'obra' ? [c.businessId, `${anio}-07-01`, `${anio + 1}-07-01`] : [c.businessId, tipo, `${anio}-07-01`, `${anio + 1}-07-01`];
+    const anio = Number(c.url.searchParams.get('anio')) || anioRotarioDe(today()), solicitado = c.url.searchParams.get('tipo');
+    const tipo = solicitado === 'todos' ? 'todos' : TIPOS.includes(solicitado) ? solicitado : 'reunion';
+    const filtro = tipo === 'obra' ? "(tipo = 'obra' OR proyecto_id IS NOT NULL)" : tipo === 'todos' ? '1 = 1' : 'tipo = ?';
+    const args = tipo === 'obra' || tipo === 'todos' ? [c.businessId, `${anio}-07-01`, `${anio + 1}-07-01`] : [c.businessId, tipo, `${anio}-07-01`, `${anio + 1}-07-01`];
     const rows = await all(c.env, `SELECT * FROM ro_reuniones WHERE business_id = ? AND ${filtro} AND fecha >= ? AND fecha < ? ORDER BY fecha, hora_ini`, ...args);
     return json({ anio, nombre: `${anio}-${anio + 1}`, rows: await ENTITIES.reuniones.decorate(c, rows) });
   });

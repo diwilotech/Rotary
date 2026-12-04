@@ -72,6 +72,10 @@ export default async function ({ check, newBusiness, newMember }) {
   const obrasAnuales = (await A.app(`/api/reuniones/anio?anio=${anioRotario}&tipo=obra`)).data.rows;
   check('Reuniones: Obras del año incluye reuniones, eventos y obras de proyectos propuestos, activos y finalizados',
     [linkedMeeting.data.id, linkedEvent.data.id, linkedWork.data.id].every((id) => obrasAnuales.some((x) => x.id === id)));
+  const todasAnuales = (await A.app(`/api/reuniones/anio?anio=${anioRotario}&tipo=todos`)).data.rows;
+  check('Reuniones: el resumen anual incluye cada tipo de actividad una vez',
+    [[linkedMeeting, 'reunion'], [linkedEvent, 'evento'], [linkedWork, 'obra']].every(([x, tipo]) => todasAnuales.some((y) => y.id === x.data.id && y.tipo === tipo))
+      && new Set(todasAnuales.map((x) => x.id)).size === todasAnuales.length);
   const tareaProyecto = await A.app('/api/tareas/tareas', { method: 'POST', body: { titulo: 'Preparar materiales', proyecto_id: propuesta.data.id } });
   const tema = await A.app(`/api/reuniones/reuniones/${linkedMeeting.data.id}/temas-proyecto`, { method: 'POST', body: { proyecto_id: propuesta.data.id, tarea_id: tareaProyecto.data.id, texto: 'Se acordó preparar materiales antes de la jornada.' } });
   const temasReunion = (await A.app(`/api/reuniones/reuniones/${linkedMeeting.data.id}/temas-proyecto`)).data.rows;
