@@ -43,9 +43,23 @@ window.DwSinComoVa = true;    // sin «Cómo va» (indicadores centrales)
     const logosCard = me.canManage && !me.business.readOnly && tiene('marca') && (me.distrito?.programa || 'rotaract') === 'rotaract'
       ? await new Promise((ok) => { if (window.RoLogos) return ok(true); const sc = document.createElement('script'); sc.src = '/js/pages/marca-club.js'; sc.onload = () => ok(true); sc.onerror = () => ok(false); document.head.appendChild(sc); })
         .then(async (ok) => ok && !localStorage.getItem(`ro_marca_luego_${me.business.id}`) && (!me.settings.logo || !['rotaract', 'rotary'].includes(me.settings.tema) || (!horiz && !oscuro) || window.RoLogos.vieja(me)) && (await window.RoLogos.archivos()).logo) : false;
-    host.innerHTML = `${logosCard ? `<div class="dw-card mb-3 d-flex align-items-center gap-3 flex-wrap" style="border-left:4px solid #D41367"><i class="bi bi-award fs-3" style="color:#D41367"></i>
+    // Club sin distrito (nuevo o quitado: código '0'): la presidencia o la junta escribe el número aquí
+    const pideDistrito = me.canManage && !me.business.readOnly && tiene('socios') && me.distrito?.codigo === '0';
+    const distritoCard = pideDistrito ? `<form class="dw-card mb-3 d-flex align-items-center gap-3 flex-wrap" data-fdistrito style="border-left:4px solid var(--dw-p)"><i class="bi bi-diagram-3 fs-3" style="color:var(--dw-p)"></i>
+        <div class="flex-grow-1"><b>¿Cuál es el distrito de tu club?</b><div class="small text-body-secondary">Escribe el número. Después se puede cambiar en Socios → Certificados → Datos del club.</div></div>
+        <div class="d-flex gap-2"><input class="form-control" name="distrito" inputmode="numeric" pattern="[0-9]{3,5}" maxlength="5" required placeholder="Número" aria-label="Número del distrito" style="max-width:130px"><button class="btn btn-primary">Guardar</button></div></form>` : '';
+    host.innerHTML = `${distritoCard}${logosCard ? `<div class="dw-card mb-3 d-flex align-items-center gap-3 flex-wrap" style="border-left:4px solid #D41367"><i class="bi bi-award fs-3" style="color:#D41367"></i>
         <div class="flex-grow-1"><b>Configura la marca de tu ${me.distrito?.es_distrito ? "distrito" : "club"}</b><div class="small text-body-secondary">Con el logotipo oficial de Rotaract y el nombre «${esc(me.distrito?.es_distrito ? `Distrito ${me.distrito.codigo}` : window.RoLogos.club(me.business.name))}»: los logos (app, horizontal, ícono, letras y fondo oscuro), los colores de Rotaract, la letra Open Sans y una descripción del club. Todo queda en Marca y se usa en los certificados.</div></div>
         <div class="d-flex gap-2"><button class="btn btn-light" data-luego>Más tarde</button><button class="btn btn-primary" data-rologos><i class="bi bi-stars me-1"></i>Configurar la marca</button></div></div>` : ''}${portada}`;
+    host.querySelector('[data-fdistrito]')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const f = ev.currentTarget, b = f.querySelector('button'); b.disabled = true;
+      try {
+        const actual = await api('/api/socios/club');
+        await api('/api/socios/club', { method: 'PUT', body: { ...actual, distrito: f.distrito.value.trim() } });
+        window.App.toast('Listo: quedó guardado el distrito'); setTimeout(() => (window.top || window).location.reload(), 1200);
+      } catch (x) { window.App.toast(x.message, false); b.disabled = false; }
+    });
     host.querySelector('[data-luego]')?.addEventListener('click', (ev) => { localStorage.setItem(`ro_marca_luego_${me.business.id}`, '1'); ev.currentTarget.closest('.dw-card').remove(); });
     host.querySelector('[data-rologos]')?.addEventListener('click', async (ev) => {
       const b = ev.currentTarget; b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Creando…';
