@@ -48,3 +48,22 @@ export async function cambiarPersona(c, socioId, campos) {
   await c.env.DB.prepare(`UPDATE ro_socios SET ${set}, updated_at = ? WHERE user_id = ? AND id != ?`).bind(...valores, t, s.user_id, s.id).run();
   for (const v of viejas) if (v.foto_key !== s.foto_key) await borrarFoto(c.env, v.foto_key);
 }
+
+export const misDatos = persona;
+
+// Las fotos de la persona sin repetir: las subidas (primero la de la ficha más reciente) y la de Google.
+export async function fotosDe(env, userId, deGoogle) {
+  const p = await persona(env, userId);
+  const filas = [...await all(env, 'SELECT foto_key, foto_url FROM ro_socios WHERE user_id = ? ORDER BY updated_at DESC, id', userId), p || {}];
+  const google = deGoogle || filas.find((f) => f.foto_url)?.foto_url || null;
+  return [...[...new Set(filas.map((f) => f.foto_key).filter(Boolean))].map((foto_key) => ({ foto_key, foto_url: null })),
+    ...(google ? [{ foto_key: null, foto_url: google }] : [])];
+}
+
+// Deja una sola foto en todos sus clubes y borra las demás. Solo cuando es la propia persona (aquí, identificada con Google).
+export async function unaSolaFoto(env, userId, foto) {
+  const antes = await fotosDe(env, userId), t = Date.now();
+  await env.DB.prepare('UPDATE ro_personas SET foto_key = ?, foto_url = ?, updated_at = ? WHERE user_id = ?').bind(foto.foto_key, foto.foto_url, t, userId).run();
+  await env.DB.prepare('UPDATE ro_socios SET foto_key = ?, foto_url = ?, updated_at = ? WHERE user_id = ?').bind(foto.foto_key, foto.foto_url, t, userId).run();
+  for (const v of antes) if (v.foto_key && v.foto_key !== foto.foto_key) await borrarFoto(env, v.foto_key);
+}

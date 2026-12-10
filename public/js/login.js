@@ -154,7 +154,7 @@ if (window.top !== window.self) window.top.location.replace('/');
       f.documento.placeholder = info.con_documento ? 'Tu documento (el que tiene el club)' : 'Documento de identidad';
     }
     // Registro con Google: primero el botón; al volver de Google (#google=<pase>) llena nombre, correo y foto y no pide contraseña
-    let google = null;
+    let google = null, mios = null, foto = 0;
     const gb = f.querySelector('[data-reg-google]'), go = f.querySelector('[data-reg-o]'), gm = f.querySelector('[data-reg-mano]');
     const g3 = f.querySelector('[data-reg-google3]'), o3 = f.querySelector('[data-reg-o3]');
     // Lo escrito a mano se guarda mientras va a Google y vuelve (para no perderlo)
@@ -174,10 +174,17 @@ if (window.top !== window.self) window.top.location.replace('/');
         box.querySelector('[data-reg-gnombre]').textContent = g.nombre || g.email; box.querySelector('[data-reg-gmail]').textContent = g.email;
         const im = box.querySelector('[data-reg-gfoto]'); if (g.foto) im.src = g.foto; else im.remove();
         f.querySelector('[data-yacuenta]').hidden = true;
+        mios = g.mios || null;
       } catch (ex) { err.textContent = ex.message; }
     }
     // Lo que ya había escrito a mano antes de ir a Google
     if (guardado?.v) { for (const k of CAMPOS) if (guardado.v[k] && !(info.personal && k.includes('nombre') || info.personal && k.includes('apellido'))) f[k].value = guardado.v[k]; Object.assign(usual, guardado.usual || {}); }
+    // Ya tiene cuenta: sus datos llenan el formulario y no se le pide nada más (si le falta algo obligatorio, lo completa)
+    if (mios) {
+      for (const k of CAMPOS) if (mios[k] && !(info.personal && (k.includes('nombre') || k.includes('apellido')))) f[k].value = mios[k];
+      if (!info.personal) Object.assign(usual, mios.usual || {});
+    }
+    const todo = !!mios && f.primer_nombre.value.trim().length >= 2 && f.primer_apellido.value.trim().length >= 2 && f.documento.value.replace(/\D/g, '').length >= 5 && !!f.fecha_nacimiento.value;
     const urlGoogle = cfg?.google ? `${cfg.google}&registro=${encodeURIComponent(token || club)}` : null;
     // Sin Google todavía: primero elige «Continuar con Google» o «Llenar a mano»; en el paso de la cuenta vuelve a ofrecer Google
     const eligiendo = !google && !!urlGoogle;
@@ -214,12 +221,19 @@ if (window.top !== window.self) window.top.location.replace('/');
       return '';
     };
     const ir = (n) => {
+      if (todo) n = 3;   // quien ya tiene cuenta no pasa por los pasos
       paso = n; err.textContent = '';
       f.querySelectorAll('[data-paso]').forEach((x) => { x.hidden = x.dataset.paso !== String(n); });
       f.querySelectorAll('[data-ir]').forEach((b) => { const k = Number(b.dataset.ir); b.className = k === n ? 'on' : k < n ? 'ok' : ''; b.setAttribute('aria-selected', k === n); });
       f.querySelector('[data-atras]').hidden = n === 1;
       f.querySelector('[data-sig]').textContent = n === 3 ? 'Crear mi cuenta' : 'Siguiente';
       if (n === 3) mountTurnstile('registro');
+      if (todo) {   // sin formulario: solo la foto y el botón (el paso 3 queda por la verificación contra robots)
+        f.querySelector('.dl-pasos').hidden = true; f.querySelector('[data-atras]').hidden = true;
+        f.querySelectorAll('[data-paso="3"] > :not(.dl-ts)').forEach((x) => { x.style.display = 'none'; });
+        f.querySelector('[data-sig]').textContent = info.personal ? 'Entrar al club' : 'Pedir entrar al club';
+        return;
+      }
       f.querySelector(`[data-paso="${n}"] input`)?.focus();
     };
     f.querySelectorAll('[data-ir]').forEach((b) => { b.onclick = () => { const n = Number(b.dataset.ir);
@@ -232,10 +246,10 @@ if (window.top !== window.self) window.top.location.replace('/');
         const r = await api(base, { method: 'POST', body: {
           primer_nombre: f.primer_nombre.value, segundo_nombre: f.segundo_nombre.value, primer_apellido: f.primer_apellido.value, segundo_apellido: f.segundo_apellido.value,
           nombre_usual: usual.nombre, apellido_usual: usual.apellido, email: f.email.value, telefono: f.telefono.value, documento: f.documento.value,
-          fecha_nacimiento: f.fecha_nacimiento.value, password: google ? '' : f.password.value, google: google || undefined, ficha, consent: true, adult: true, traslado, turnstile: tsToken('registro') } });
+          fecha_nacimiento: f.fecha_nacimiento.value, password: google ? '' : f.password.value, google: google || undefined, foto: mios && mios.fotos.length ? foto : undefined, ficha, consent: true, adult: true, traslado, turnstile: tsToken('registro') } });
         try { sessionStorage.removeItem(CLAVE); } catch (_) {}
         if (r.pendiente) {   // sin enlace personal: la junta aprueba
-          f.querySelectorAll('.dl-pasos, [data-paso], [data-nav], [data-traslado], [data-coincide], [data-reg-google], [data-reg-o], [data-reg-gdatos]').forEach((x) => { x.hidden = true; });
+          f.querySelectorAll('.dl-pasos, [data-paso], [data-nav], [data-traslado], [data-coincide], [data-reg-google], [data-reg-o], [data-reg-gdatos], [data-mios]').forEach((x) => { x.hidden = true; });
           $('title').textContent = '¡Solicitud enviada!';
           $('sub').textContent = '';
           f.querySelector('[data-enviado-t]').textContent = `La junta de ${r.club} revisará tu solicitud. Cuando la apruebe te llegará un aviso; después entra con tu correo y tu contraseña${google ? ' o con Google' : ''}.`;
@@ -298,6 +312,18 @@ if (window.top !== window.self) window.top.location.replace('/');
       [gb, go, gm].forEach((x) => { x.hidden = !on; });
     };
     gm.onclick = () => { enEleccion(false); ir(1); };
+    if (todo) {
+      f.consent.checked = true; f.adult.checked = true;   // ya los aceptó al crear su cuenta
+      $('sub').textContent = info.personal ? `Entra a ${info.club}` : 'La junta aprobará tu solicitud';
+      const caja = f.querySelector('[data-mios-fotos]');
+      caja.innerHTML = mios.fotos.map((u, i) => `<button type="button" data-foto="${i}" aria-label="Foto ${i + 1}" style="padding:3px;border-radius:50%;border:3px solid transparent;background:none;cursor:pointer"><img src="${esc(u)}" alt="" width="72" height="72" style="display:block;border-radius:50%;object-fit:cover"></button>`).join('');
+      const marcar = () => caja.querySelectorAll('[data-foto]').forEach((b) => { const on = Number(b.dataset.foto) === foto; b.style.borderColor = on ? '#2563eb' : 'transparent'; b.setAttribute('aria-pressed', on); });
+      caja.onclick = (e) => { const b = e.target.closest('[data-foto]'); if (b) { foto = Number(b.dataset.foto); marcar(); } };
+      marcar();
+      f.querySelector('[data-mios-t]').hidden = mios.fotos.length < 2;
+      f.querySelector('[data-mios]').hidden = false;
+      ir(3);
+    }
     if (eligiendo && !guardado) enEleccion(true);
     else { [gb, go, gm].forEach((x) => { x.hidden = true; }); ir(guardado?.paso ? Math.min(3, guardado.paso) : 1); }
   }

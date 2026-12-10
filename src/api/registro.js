@@ -23,7 +23,7 @@ import { startSession, POLICY_VERSION } from './auth.js';
 import { enviar } from '../lib/correo.js';
 import { datosGoogle } from './ingreso-externo.js';
 import { notificarUsuarios, enSegundoPlano } from '../lib/push.js';
-import { cambiarPersona } from '../lib/personas.js';
+import { cambiarPersona, misDatos, fotosDe, unaSolaFoto } from '../lib/personas.js';
 
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const nuevoToken = () => [...crypto.getRandomValues(new Uint8Array(18))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -135,11 +135,35 @@ export function routes(r) {
   });
   // (antes de /api/registro/:token: si no, «clubes» se tomaría como un token)
 
+  // Quien ya tiene cuenta (con la política aceptada) y se identifica con Google: sus datos, para no volver a llenar nada
+  const conCuenta = async (env, g) => { const u = g && await userByEmail(env, g.email); return u?.consent_at ? u : null; };
+  async function loMio(env, g, pase) {
+    const u = await conCuenta(env, g);
+    const s = u && await one(env, `SELECT nombre, primer_nombre, segundo_nombre, primer_apellido, segundo_apellido, nombre_usual, apellido_usual
+      FROM ro_socios WHERE user_id = ? ORDER BY primer_nombre IS NULL, updated_at DESC LIMIT 1`, u.id);
+    if (!s) return null;
+    const n = s.primer_nombre ? s : nombrePartes({ nombre: s.nombre }), p = await misDatos(env, u.id), fotos = await fotosDe(env, u.id, g.foto);
+    return {
+      primer_nombre: n.primer_nombre || '', segundo_nombre: n.segundo_nombre || '', primer_apellido: n.primer_apellido || '', segundo_apellido: n.segundo_apellido || '',
+      usual: { nombre: n.segundo_nombre && s.nombre_usual === n.segundo_nombre ? '2' : '1', apellido: n.segundo_apellido && s.apellido_usual === n.segundo_apellido ? '2' : '1' },
+      documento: p.documento || '', fecha_nacimiento: p.fecha_nacimiento || '', telefono: p.telefono || '',
+      fotos: fotos.map((f, i) => f.foto_url || `/api/registro/google/${pase}/foto/${i}`),
+    };
+  }
+
   // Registro con Google: lo que entregó Google para llenar el formulario (no gasta el pase)
   r.get('/api/registro/google/:pase', 'public', async (c) => {
     const g = await datosGoogle(c.env, c.params.pase);
     if (!g) throw new HttpError(404, 'Los datos de Google vencieron. Vuelve a tocar «Llenar con Google».');
-    return json({ email: g.email, nombre: g.nombre, nombres: g.nombres, apellidos: g.apellidos, foto: g.foto });
+    return json({ email: g.email, nombre: g.nombre, nombres: g.nombres, apellidos: g.apellidos, foto: g.foto, mios: await loMio(c.env, g, c.params.pase) });
+  });
+  // Miniatura de una de sus fotos subidas, para escogerla (solo con el pase de Google de esa misma persona)
+  r.get('/api/registro/google/:pase/foto/:n', 'public', async (c) => {
+    const g = await datosGoogle(c.env, c.params.pase), u = await conCuenta(c.env, g);
+    const f = u && (await fotosDe(c.env, u.id, g.foto))[Number(c.params.n)];
+    const obj = f?.foto_key && c.env.FILES ? await c.env.FILES.get(f.foto_key) : null;
+    if (!obj) throw new HttpError(404, 'Esa foto no está');
+    return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType || 'image/jpeg', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
   });
 
   r.get('/api/registro/:token', 'public', async (c) => {
@@ -184,10 +208,10 @@ export function routes(r) {
   });
 
   /* Solicitudes de ingreso (registro sin enlace personal): la junta las aprueba o las rechaza */
-  r.get('/api/socios/solicitudes', 'manager:socios', async (c) => json({ rows: (await all(c.env, `SELECT s.id, s.nombre, s.email, s.telefono, s.documento, s.fecha_nacimiento, s.foto_url, s.aprobacion_datos, s.created_at, s.updated_at
+  r.get('/api/socios/solicitudes', 'manager:socios', async (c) => json({ rows: (await all(c.env, `SELECT s.id, s.nombre, s.email, s.telefono, s.documento, s.fecha_nacimiento, s.foto_url, s.foto_key, s.aprobacion_datos, s.created_at, s.updated_at
     FROM ro_socios s WHERE s.business_id = ? AND s.aprobacion = 'pendiente' ORDER BY s.updated_at DESC`, c.businessId)).map(({ aprobacion_datos, ...x }) => {
       let d = {}; try { d = JSON.parse(aprobacion_datos || '{}'); } catch { d = {}; }
-      return { ...x, foto: x.foto_url ? `/api/socios/foto/${x.id}` : null, foto_url: undefined, nuevo: !!d.nuevo, traslado: d.traslado || null, coincidio: d.coincidio || null };
+      return { ...x, foto: x.foto_url || x.foto_key ? `/api/socios/foto/${x.id}` : null, foto_url: undefined, foto_key: undefined, nuevo: !!d.nuevo, traslado: d.traslado || null, coincidio: d.coincidio || null };
     }) }));
   r.post('/api/socios/solicitudes/:id/aprobar', 'manager:socios', async (c) => {
     const s = await one(c.env, "SELECT * FROM ro_socios WHERE id = ? AND business_id = ? AND aprobacion = 'pendiente'", Number(c.params.id) || 0, c.businessId);
@@ -313,6 +337,9 @@ async function registrar(c, k, personal, b) {
       adult_confirmed_at = COALESCE(adult_confirmed_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE id = ?`, nombre, POLICY_VERSION, user.id);
   }
 
+  // La foto que escogió entre las suyas (antes de tocar fichas, para que la lista sea la misma que vio)
+  const fotos = g ? await fotosDe(c.env, user.id, g.foto) : [];
+
   // Traslado: ya es socio de otro club. Se pregunta primero; con «sí» se traslada (si pide aprobación, al aprobarla la junta).
   if (!k.es_distrito) {
     const otras = await all(c.env, `SELECT b.name club FROM ro_socios s JOIN businesses b ON b.id = s.business_id LEFT JOIN ro_club_config kc ON kc.business_id = s.business_id
@@ -367,6 +394,8 @@ async function registrar(c, k, personal, b) {
     await d.run(`INSERT INTO usuarios_proveedores (proveedor, sub, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(proveedor, sub) DO UPDATE SET user_id = excluded.user_id, email = excluded.email`, g.proveedor || 'google', g.sub, user.id, g.email, t);
     if (g.foto && socioId) await c.env.DB.prepare("UPDATE ro_socios SET foto_url = ? WHERE id = ? AND foto_key IS NULL AND (foto_url IS NULL OR foto_url = '')").bind(g.foto, socioId).run();
+    const elegida = fotos.length === 1 ? fotos[0] : Number.isInteger(b.foto) ? fotos[b.foto] : null;
+    if (elegida) await unaSolaFoto(c.env, user.id, elegida);
   }
   if (pide) return json({ ok: true, pendiente: true, club: k.name });
   const res = await startSession(c, user.id);
