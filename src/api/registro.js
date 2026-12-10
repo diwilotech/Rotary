@@ -16,13 +16,14 @@ import { json, readJson, HttpError } from '../lib/http.js';
 import { one, all, today, cast } from '../lib/crud.js';
 import { db, uuid } from '../lib/db.js';
 import { audit } from '../lib/audit.js';
-import { userByEmail, checkPassword, setPassword } from '../lib/auth.js';
+import { userByEmail, checkPassword, setPassword, deOtroClub } from '../lib/auth.js';
 import { verifyTurnstile } from '../lib/turnstile.js';
 import { programa, conSigla, ubicacionClub } from '../lib/rotaract.js';
 import { startSession, POLICY_VERSION } from './auth.js';
 import { enviar } from '../lib/correo.js';
 import { datosGoogle } from './ingreso-externo.js';
 import { notificarUsuarios, enSegundoPlano } from '../lib/push.js';
+import { cambiarPersona } from '../lib/personas.js';
 
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const nuevoToken = () => [...crypto.getRandomValues(new Uint8Array(18))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -73,6 +74,8 @@ export function routes(r) {
     const r0 = await c.env.DB.prepare(`UPDATE ro_socios SET telefono = COALESCE(?, telefono), profesion = COALESCE(?, profesion), instagram = COALESCE(?, instagram), perfil_pendiente = 0, updated_at = ?
       WHERE business_id = ? AND user_id = ?`).bind(txt(b.telefono, 30), txt(b.profesion, 80), txt(b.instagram, 60)?.replace(/^@/, '') || null, Date.now(), c.businessId, c.session.user_id).run();
     if (!r0.meta?.changes) throw new HttpError(404, 'Tu usuario no está enlazado a una ficha de socio', 'SIN_FICHA');
+    const yo = await one(c.env, 'SELECT id FROM ro_socios WHERE business_id = ? AND user_id = ?', c.businessId, c.session.user_id);
+    await cambiarPersona(c, yo.id, ['telefono', 'profesion', 'instagram'].filter((k) => String(b[k] ?? '').trim()));
     return json({ ok: true });
   });
 
@@ -300,6 +303,8 @@ async function registrar(c, k, personal, b) {
     throw new HttpError(409, `Ya enviaste tu solicitud a ${k.name}. La junta la está revisando: te llegará un aviso cuando la apruebe.`, 'PENDIENTE');
   if (pide && user && await one(c.env, 'SELECT 1 FROM memberships WHERE business_id = ? AND user_id = ?', k.id, user.id))
     throw new HttpError(409, `Ya eres parte de ${k.name}: entra con tu correo y tu contraseña (o con Google).`, 'YA_SOCIO');
+  if (user && !user.password_hash && !g && await deOtroClub(c.env, user.id, k.id))
+    throw new HttpError(409, 'Ese correo ya tiene cuenta en otro club: toca «Llenar con Google» o usa el enlace de acceso que te envió tu club.', 'YA_CUENTA');
   if (user?.password_hash && !g) await checkPassword(c.env, user, mail, b.password, c.req);
   else if (!user?.password_hash) {
     if (!user) { user = { id: uuid() }; await d.run('INSERT INTO users (id, email, name) VALUES (?, ?, ?)', user.id, mail, nombre); }

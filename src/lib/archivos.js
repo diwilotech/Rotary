@@ -14,7 +14,7 @@ export function tipoDe(b) {
 }
 
 // Lee el cuerpo de la solicitud como archivo (foto o PDF, hasta `max` bytes) y lo guarda en <negocio>/<carpeta>/<aleatorio>.<ext>.
-export async function guardarArchivo(c, carpeta, { max = 5 * 1024 * 1024 } = {}) {
+export async function guardarArchivo(c, carpeta, { max = 5 * 1024 * 1024, raiz } = {}) {
   const mb = Math.round(max / 1048576);
   if (Number(c.req.headers.get('content-length') || 0) > max) throw new HttpError(413, `El archivo pesa más de ${mb} MB`);
   const body = await c.req.arrayBuffer();
@@ -23,7 +23,7 @@ export async function guardarArchivo(c, carpeta, { max = 5 * 1024 * 1024 } = {})
   const tipo = tipoDe(body);
   if (!tipo) throw new HttpError(400, 'Sube una imagen (JPG, PNG, WebP) o un PDF');
   const base = ((c.url.searchParams.get('nombre') || 'archivo').replace(/[^\w.\- ]+/g, '').slice(0, 80) || 'archivo').replace(/\.[a-z0-9]{2,4}$/i, '');
-  const key = `${c.businessId}/${carpeta}/${crypto.randomUUID()}.${tipo[1]}`;
+  const key = `${raiz || c.businessId}/${carpeta}/${crypto.randomUUID()}.${tipo[1]}`;
   await need(c.env).put(key, body, { httpMetadata: { contentType: tipo[0] } });
   return { key, mime: tipo[0], nombre: `${base}.${tipo[1]}` };
 }

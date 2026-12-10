@@ -14,6 +14,7 @@ import { subirFoto, subirFirma, quitarFirma } from './socios.js';
 import { nuevoPago, subirComprobante, servirComprobante, pagosDe } from './cuotas.js';
 import { guardarArchivo, borrarArchivo, servirArchivo } from '../lib/archivos.js';
 import { audit } from '../lib/audit.js';
+import { cambiarPersona } from '../lib/personas.js';
 
 const TIPO = { socio: 'Socio', socio_externo: 'Socio externo', voluntario_invitado: 'Voluntario invitado', aspirante: 'Aspirante', honorario: 'Socio honorario' };
 
@@ -65,6 +66,7 @@ export function routes(r) {
     if (set.telefono && !/^[+\d\s()-]{7,20}$/.test(set.telefono)) throw new HttpError(400, 'Teléfono no válido');
     const cols = Object.keys(set);
     if (cols.length) await c.env.DB.prepare(`UPDATE ro_socios SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND business_id = ?`).bind(...cols.map((k) => set[k]), Date.now(), s.id, c.businessId).run();
+    await cambiarPersona(c, s.id, cols);
     return json({ ok: true });
   });
   r.post('/api/lotuyo/foto', 'tenant', async (c) => json(await subirFoto(c, await socioDeSesionOError(c))));

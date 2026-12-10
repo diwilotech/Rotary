@@ -174,6 +174,7 @@ DW.ready.then(async (me) => {
     on('[data-acceso]', async () => {
       try {
         const r = await api(`/api/socios/socios/${s.id}/acceso`, { method: 'POST', body: {} });
+        if (!r.invite_url) { toast('Listo. Ya tiene cuenta: entra con su contraseña o con Google.'); el.querySelector('[data-acceso]').remove(); return; }
         el.querySelector('.modal-footer').insertAdjacentHTML('beforeend', `<div class="w-100 small">Envíale este enlace para que cree su contraseña:<div class="input-group mt-1"><input class="form-control form-control-sm" readonly value="${esc(r.invite_url)}"><button class="btn btn-sm btn-primary" data-copiar>Copiar</button></div></div>`);
         el.querySelector('[data-copiar]').onclick = () => navigator.clipboard?.writeText(r.invite_url).then(() => toast('Enlace copiado'));
         el.querySelector('[data-acceso]').remove();

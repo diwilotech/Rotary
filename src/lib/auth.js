@@ -109,6 +109,12 @@ export async function createInvite(env, userId) {
   return token;
 }
 
+// ¿La cuenta también está en otro club o negocio? Entonces desde este no se le puede poner contraseña:
+// con ese enlace se entraría a su cuenta y a sus otros clubes. Entra con su propia contraseña o con Google.
+export async function deOtroClub(env, userId, businessId) {
+  return !!(await db(env).first('SELECT 1 x FROM memberships WHERE user_id = ? AND business_id <> ? UNION ALL SELECT 1 FROM ro_socios WHERE user_id = ? AND business_id <> ? LIMIT 1', userId, businessId, userId, businessId));
+}
+
 export async function userByInvite(env, token) {
   if (!/^[0-9a-f]{64}$/.test(String(token || ''))) return null;
   return db(env).first('SELECT * FROM users WHERE invite_hash = ?', await sha256Hex(token));

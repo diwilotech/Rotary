@@ -28,7 +28,7 @@ DW.ready.then(async (me) => {
       <div class="modal-footer border-0 pt-0"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Invitar</button></div></form>`);
     el.querySelector('form').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target;
-      try { const r = await api('/api/team', { method: 'POST', body: { email: f.email.value, name: f.name.value, role: f.role.value, modulos: marcados(el.querySelector('[data-mods]')) } }); m.hide(); enlace(r.invite_url, f.email.value); cargar(); }
+      try { const r = await api('/api/team', { method: 'POST', body: { email: f.email.value, name: f.name.value, role: f.role.value, modulos: marcados(el.querySelector('[data-mods]')) } }); m.hide(); if (r.invite_url) enlace(r.invite_url, f.email.value); else toast('Agregado. Ya tiene cuenta: entra con su contraseña o con Google.'); cargar(); }
       catch (x) { el.querySelector('[data-err]').textContent = x.message; }
     };
   }

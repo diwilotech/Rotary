@@ -11,10 +11,11 @@
 //   GET  /api/socios/resumen
 import { json, readJson, HttpError } from '../lib/http.js';
 import { crud, all, one, today, cast } from '../lib/crud.js';
-import { createInvite, invitePath } from '../lib/auth.js';
+import { createInvite, deOtroClub, invitePath } from '../lib/auth.js';
 import { db, uuid } from '../lib/db.js';
 import { audit } from '../lib/audit.js';
 import { guardarArchivo, borrarArchivo, servirArchivo } from '../lib/archivos.js';
+import { borrarFoto, cambiarPersona } from '../lib/personas.js';
 import { cargoOrden, ordenSocio, cargosTexto, cartera, certificadoHtml, certificadoEspecialHtml, certificadoClubHtml, cartaSocioHtml, socioDeSesion, anioRotarioDe, PROGRAMAS, programa, cargosDe } from '../lib/rotaract.js';
 
 const MOD = 'socios';
@@ -84,11 +85,11 @@ export const ENTITIES = {
       if (c2 && !c1) { row.cargo = c2; row.cargo2 = null; }   // si solo queda uno, va como el principal
     },
     afterCreate: (c, id) => juntaAlEquipo(c, id),
-    afterUpdate: (c, id) => juntaAlEquipo(c, id),
+    afterUpdate: async (c, id) => { await juntaAlEquipo(c, id); await cambiarPersona(c, Number(id)); },
     async beforeDelete(c, before) {
       const n = await one(c.env, 'SELECT (SELECT COUNT(*) FROM ro_pagos WHERE business_id = ?1 AND socio_id = ?2) + (SELECT COUNT(*) FROM ro_asistencia WHERE business_id = ?1 AND socio_id = ?2) n', c.businessId, before.id);
       if (n.n) throw new HttpError(409, 'El socio tiene pagos o asistencias: márcalo como retirado en vez de borrarlo');
-      await borrarArchivo(c.env, before.foto_key);
+      await borrarFoto(c.env, before.foto_key, before.id);
     },
     // + el acceso a la app de cada uno (Presidencia / Junta / Socio, o sin acceso; «invitado» si aún no crea su contraseña)
     async decorate(c, rows) {
@@ -285,7 +286,8 @@ export function routes(r) {
     if (otro) throw new HttpError(409, 'Ese usuario ya está enlazado a otra ficha de socio');
     await c.env.DB.prepare('UPDATE ro_socios SET user_id = ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(user.id, Date.now(), s.id, c.businessId).run();
     await audit(c, `Dio acceso a la app a ${s.nombre}`, { modulo: MOD });
-    return json({ invite_url: new URL(invitePath(await createInvite(c.env, user.id)), c.url.origin).toString() });
+    const ajena = await deOtroClub(c.env, user.id, c.businessId);
+    return json({ invite_url: ajena ? null : new URL(invitePath(await createInvite(c.env, user.id)), c.url.origin).toString() });
   });
 
   // Firma: la presidencia/junta o el propio socio de la junta; se ve con cualquier sesión del negocio (va en los certificados)
@@ -317,10 +319,12 @@ export function routes(r) {
 }
 
 export async function subirFoto(c, s) {
-  const f = await guardarArchivo(c, 'socios', { max: 4 * 1024 * 1024 });
+  const propia = !!s.user_id && s.user_id === c.session.user_id;   // su foto: una sola, para todos sus clubes
+  const f = await guardarArchivo(c, 'socios', { max: 4 * 1024 * 1024, raiz: propia ? `personas/${s.user_id}` : undefined });
   if (!f.mime.startsWith('image/')) { await borrarArchivo(c.env, f.key); throw new HttpError(400, 'La foto debe ser una imagen'); }
   await c.env.DB.prepare('UPDATE ro_socios SET foto_key = ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(f.key, Date.now(), s.id, c.businessId).run();
-  await borrarArchivo(c.env, s.foto_key);
+  if (propia) await cambiarPersona(c, s.id, ['foto_key']);
+  await borrarFoto(c.env, s.foto_key);
   return { foto: `/api/socios/foto/${s.id}?v=${Date.now()}` };
 }
 

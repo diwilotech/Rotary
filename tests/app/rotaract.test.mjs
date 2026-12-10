@@ -11,10 +11,11 @@ export default async function ({ check, newBusiness, newMember }) {
   /* Socios: junta primero y activación */
   const pres = await A.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Camila Presidenta', cargo: 'Presidente/a del club', email: 'camila@ejemplo.com' } });
   const sec = await A.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Sara Secretaria', cargo: 'Secretario/a del club' } });
-  const ana = await A.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Ana Socia', email: 'ana@ejemplo.com', fecha_ingreso: `${mes}-01` } });
+  const anaMail = `ana-${Date.now()}@ejemplo.com`;   // único: la base local conserva cuentas de corridas anteriores
+  const ana = await A.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Ana Socia', email: anaMail, fecha_ingreso: `${mes}-01` } });
   const lista = (await A.app('/api/socios/socios')).data.rows;
   check('Socios: la junta va primero, en orden de cargo', lista[0].id === pres.data.id && lista[1].id === sec.data.id && lista[2].id === ana.data.id && lista[0].junta && !lista[2].junta, JSON.stringify(lista.map((x) => x.nombre)));
-  check('Socios: un correo repetido se rechaza', (await A.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Otra', email: 'ana@ejemplo.com' } })).status === 409);
+  check('Socios: un correo repetido se rechaza', (await A.app('/api/socios/socios', { method: 'POST', body: { nombre: 'Otra', email: anaMail } })).status === 409);
   check('Socios: sin activar no hay certificado', (await A.app(`/api/socios/socios/${ana.data.id}/certificado`)).status === 409);
   const act = await A.app(`/api/socios/socios/${ana.data.id}/activar`, { method: 'POST', body: { fecha: `${mes}-01` } });
   const cert = await A.app(`/api/socios/socios/${ana.data.id}/certificado`);

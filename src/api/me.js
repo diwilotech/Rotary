@@ -5,6 +5,7 @@ import { db } from '../lib/db.js';
 import { userBusinesses, isExpired } from '../lib/auth.js';
 import { APP, visibleModules } from '../lib/modules.js';
 import { distritoDe, socioDeSesion, etiquetas, conSigla } from '../lib/rotaract.js';
+import { completarFicha } from '../lib/personas.js';
 
 export const TEMAS = ['azul', 'indigo', 'violeta', 'rosa', 'rojo', 'naranja', 'verde', 'turquesa', 'grafito', 'rotaract', 'rotary'];
 
@@ -19,6 +20,7 @@ export function routes(r) {
     const mods = await visibleModules(c.env, c.businessId, c.role, c.modulos);
     // El nombre que se muestra (saludo del Inicio, menú) es el de la ficha de socio, no el usuario de la cuenta (p. ej. «yomar006»)
     const socio = await socioDeSesion(c).catch(() => null);
+    if (socio) await completarFicha(c, socio).catch((e) => console.error('persona', e.message));
     const dist = await distritoDe(c.env, c.businessId), bizs = await userBusinesses(c.env, s.user_id), et = await etiquetas(c.env, bizs);
     return json({
       app: APP,

@@ -3,7 +3,7 @@
 //   POST /api/team/:userId/presidencia   (solo el propietario) la otra persona queda como propietario y él como Junta.
 import { json, readJson, HttpError, str, oneOf, email } from '../lib/http.js';
 import { db, uuid } from '../lib/db.js';
-import { createInvite, invitePath } from '../lib/auth.js';
+import { createInvite, deOtroClub, invitePath } from '../lib/auth.js';
 import { assignableModules, parseModulos, moduleAllowed } from '../lib/modules.js';
 import { audit } from '../lib/audit.js';
 import { juntaAlEquipo } from './socios.js';
@@ -52,7 +52,8 @@ export function routes(r) {
     if (!user) { user = { id: uuid() }; await d.run('INSERT INTO users (id, email, name) VALUES (?, ?, ?)', user.id, mail, str(body.name, { max: 100 }) || mail.split('@')[0]); }
     const modulos = Array.isArray(body.modulos) && role === 'staff' ? await modulosDe(c, body.modulos) : null;
     await d.run('INSERT INTO memberships (user_id, business_id, role, modulos) VALUES (?, ?, ?, ?)', user.id, c.businessId, role, modulos);
-    return json({ id: user.id, invite_url: inviteUrl(c, await createInvite(c.env, user.id)) }, 201);
+    const ajena = await deOtroClub(c.env, user.id, c.businessId);
+    return json({ id: user.id, invite_url: ajena ? null : inviteUrl(c, await createInvite(c.env, user.id)) }, 201);
   });
 
   r.patch('/api/team/:userId', 'manager', async (c) => {
@@ -85,6 +86,7 @@ export function routes(r) {
 
   r.post('/api/team/:userId/invite', 'manager', async (c) => {
     await member(c, c.params.userId);
+    if (await deOtroClub(c.env, c.params.userId, c.businessId)) throw new HttpError(409, 'Esa persona también está en otro club: por seguridad solo entra con su propia contraseña o con Google.');
     return json({ invite_url: inviteUrl(c, await createInvite(c.env, c.params.userId)) });
   });
 
