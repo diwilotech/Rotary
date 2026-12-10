@@ -22,7 +22,7 @@
 // Roles: owner (uno por negocio) | admin | staff. Deben coincidir con `roles` de la app en Diwilo (worker/src/platform.js).
 import { json, readJson, HttpError, str, oneOf, email, date } from '../lib/http.js';
 import { db, uuid } from '../lib/db.js';
-import { createInvite, invitePath, isExpired, createSession, sessionCookie } from '../lib/auth.js';
+import { createInvite, invitePath, isExpired, createSession, sessionCookie, deOtroClub } from '../lib/auth.js';
 import { purgeArchived, purgeDate, issueSsoTicket, takeSsoTicket } from '../lib/platform-tools.js';
 import { etiquetas } from '../lib/rotaract.js';
 
@@ -63,9 +63,12 @@ async function listBusinesses(env, id, archived = false) {
 
 // Crea el usuario si no existe (un correo = una cuenta) y lo vincula al negocio con el rol.
 // role 'owner' pasa la propiedad: el propietario anterior queda como administrador.
-async function addMember(env, businessId, mail, name, role) {
+// publico: lo pidió alguien desde un enlace compartido, escribiendo un correo que nadie ha comprobado. Si esa cuenta ya existe
+// con contraseña (o es de otro club), no se entrega enlace de contraseña: se entra con la contraseña de siempre o con Google.
+async function addMember(env, businessId, mail, name, role, publico = false) {
   const d = db(env);
-  let user = await d.first('SELECT id FROM users WHERE email = ?', mail);
+  let user = await d.first('SELECT id, password_hash FROM users WHERE email = ?', mail);
+  const ajena = publico && !!user && (!!user.password_hash || await deOtroClub(env, user.id, businessId));
   const stmts = [];
   if (!user) {
     user = { id: uuid() };
@@ -77,7 +80,7 @@ async function addMember(env, businessId, mail, name, role) {
   stmts.push(d.prepare(`INSERT INTO memberships (user_id, business_id, role) VALUES (?, ?, ?)
                         ON CONFLICT(user_id, business_id) DO UPDATE SET role = excluded.role`, user.id, businessId, role));
   await d.batch(stmts);
-  return { id: user.id, invite_path: invitePath(await createInvite(env, user.id)) };
+  return { id: user.id, invite_path: ajena ? null : invitePath(await createInvite(env, user.id)) };
 }
 
 async function mustExist(env, id) {
@@ -96,7 +99,7 @@ export function routes(r) {
     const id = uuid();
     const slug = await uniqueSlug(c.env, body.slug || name);
     await db(c.env).run('INSERT INTO businesses (id, slug, name, paid_until) VALUES (?, ?, ?, ?)', id, slug, name, paidUntil);
-    const owner = await addMember(c.env, id, ownerEmail, str(body.owner_name, { max: 100 }), 'owner');
+    const owner = await addMember(c.env, id, ownerEmail, str(body.owner_name, { max: 100 }), 'owner', body.publico === true);
     return json({ id, slug, invite_path: owner.invite_path }, 201);
   });
 
@@ -133,7 +136,7 @@ export function routes(r) {
     await mustExist(c.env, c.params.id);
     const body = await readJson(c.req);
     const member = await addMember(c.env, c.params.id,
-      email(body.email, { required: true }), str(body.name, { max: 100 }), oneOf(body.role, ROLES, { label: 'Rol', fallback: 'staff' }));
+      email(body.email, { required: true }), str(body.name, { max: 100 }), oneOf(body.role, ROLES, { label: 'Rol', fallback: 'staff' }), body.publico === true);
     return json(member, 201);
   });
 

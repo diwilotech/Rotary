@@ -12,7 +12,7 @@
 import { json, readJson, HttpError } from '../lib/http.js';
 import { db } from '../lib/db.js';
 import { userByEmail, userBusinesses, createSession, sessionCookie, sha256Hex, randomHex } from '../lib/auth.js';
-import { pendingBusinessNames } from './auth.js';
+import { pendingBusinessNames, POLICY_VERSION } from './auth.js';
 import { clubDelToken, socioDelToken, clubPorId } from './registro.js';
 
 const PROVEEDORES = { google: 'Google' };
@@ -71,6 +71,11 @@ export function routes(r) {
     }
     const u = await db(c.env).first('SELECT id, email, consent_at FROM users WHERE id = ?', userId);
     if (!u) throw new HttpError(404, 'Usuario no encontrado');
+    // b.consent: aceptó la política y confirmó la mayoría de edad en la invitación, antes de ir a Google
+    if (!u.consent_at && b.consent === true) {
+      await db(c.env).run(`UPDATE users SET consent_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), consent_version = ?, adult_confirmed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`, POLICY_VERSION, u.id);
+      u.consent_at = new Date().toISOString();
+    }
     if (!u.consent_at) throw new HttpError(409, 'Primero abre el enlace de invitación que te enviaron para aceptar la política de datos; después ya puedes entrar con Google.');
     await db(c.env).run(`INSERT INTO usuarios_proveedores (proveedor, sub, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(proveedor, sub) DO UPDATE SET user_id = excluded.user_id, email = excluded.email`, prov, sub, userId, email || null, Date.now());
