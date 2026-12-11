@@ -24,6 +24,19 @@ const LETRAS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const codigo = () => Array.from({ length: 4 }, () => LETRAS[crypto.getRandomValues(new Uint32Array(1))[0] % LETRAS.length]).join('');
 const motor = (id) => { const m = JUEGOS[id]; if (!m) throw new HttpError(400, 'Juego no válido'); return m; };
 
+// Juega todo el que tenga acceso a la app: si su cuenta no tiene ficha de socio en este club, se le crea una sola
+// (invitado, sin cuota, nota «Creada al entrar a Juegos») para guardar sus puntos y turnos. La junta la ajusta en Socios.
+async function jugadorDeSesion(c) {
+  const ya = await socioDeSesion(c);
+  if (ya || !c.session?.user_id) return ya || socioDeSesionOError(c);
+  const nombre = String(c.session.name || (c.session.email || '').split('@')[0] || 'Jugador').slice(0, 120), t = ahora();
+  try {
+    await c.env.DB.prepare(`INSERT INTO ro_socios (business_id, user_id, nombre, email, tipo_membresia, estado, paga_cuota, fecha_ingreso, notas, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'voluntario_invitado', 'activo', 0, ?, 'Creada al entrar a Juegos', ?, ?)`).bind(c.businessId, c.session.user_id, nombre, c.session.email || null, today(), t, t).run();
+  } catch (e) { if (!/UNIQUE/i.test(e.message)) throw e; }
+  return socioDeSesionOError(c);
+}
+
 // La sala es del club de la sesión o de otro club donde el socio juega o fue invitado (juegos entre clubes del distrito)
 async function salaOr404(c, id, yo = null) {
   const s = await one(c.env, `SELECT * FROM ro_juego_salas WHERE id = ? AND (business_id = ? OR (? IS NOT NULL AND (
@@ -69,7 +82,7 @@ export function routes(r) {
     const recientes = await all(c.env, `SELECT s.id, s.juego, s.updated_at, g.nombre ganador FROM ro_juego_salas s LEFT JOIN ro_socios g ON g.id = s.ganador_id AND g.business_id = s.business_id
       WHERE s.business_id = ? AND s.estado = 'terminada' ORDER BY s.updated_at DESC LIMIT 10`, c.businessId);
     // La partida en la que estoy jugando (para volver sola si se cerró la app o se cayó la conexión)
-    const yo = await socioDeSesion(c).catch(() => null);
+    const yo = await jugadorDeSesion(c).catch(() => null);
     const mia = yo ? await one(c.env, `SELECT s.id, s.codigo, s.juego, s.estado FROM ro_juego_salas s JOIN ro_juego_jugadores j ON j.sala_id = s.id AND j.socio_id = ?
       WHERE s.estado <> 'terminada' AND j.activo = 1 AND s.updated_at > ? ORDER BY s.updated_at DESC LIMIT 1`, yo.id, ahora() - 6 * 3600000) : null;
     // Invitaciones de las últimas 6 horas a salas que siguen esperando (de mi club o de otros)
@@ -81,7 +94,7 @@ export function routes(r) {
   });
 
   r.post('/api/juegos/salas', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), b = await readJson(c.req), m = motor(b.juego), t = ahora();
+    const yo = await jugadorDeSesion(c), b = await readJson(c.req), m = motor(b.juego), t = ahora();
     let reto = null;
     if (b.reto_id) {
       const { clave } = await distritoDe(c.env, c.businessId), hoy = today();
@@ -104,10 +117,9 @@ export function routes(r) {
   });
 
   r.post('/api/juegos/unirse', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), cod = String((await readJson(c.req)).codigo || '').trim().toUpperCase();
-    // El código es único entre todas las salas abiertas: sirve para entrar desde cualquier club, de cualquier distrito o programa
+    const yo = await jugadorDeSesion(c), cod = String((await readJson(c.req)).codigo || '').trim().toUpperCase();
+    // El código es único entre todas las salas abiertas: sirve a todo el que tenga acceso a la app, desde cualquier club, distrito o programa
     const s = await one(c.env, "SELECT * FROM ro_juego_salas WHERE codigo = ? AND estado <> 'terminada' ORDER BY (business_id = ?) DESC, id DESC LIMIT 1", cod, c.businessId);
-    if (s && s.business_id !== c.businessId && !['activo', 'aspirante'].includes(yo.estado)) throw new HttpError(403, 'Solo los socios activos o aspirantes pueden entrar a salas de otro club');
     if (!s) throw new HttpError(404, 'No hay una sala abierta con ese código');
     const ya = await one(c.env, 'SELECT rol FROM ro_juego_jugadores WHERE sala_id = ? AND socio_id = ?', s.id, yo.id);
     if (ya) { await c.env.DB.prepare('UPDATE ro_juego_jugadores SET activo = 1, visto_at = ? WHERE sala_id = ? AND socio_id = ?').bind(ahora(), s.id, yo.id).run(); return json(await vistaSala(c, s, yo)); }
@@ -123,7 +135,7 @@ export function routes(r) {
   });
 
   r.get('/api/juegos/salas/:id', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c); let s = await salaOr404(c, c.params.id, yo);
+    const yo = await jugadorDeSesion(c); let s = await salaOr404(c, c.params.id, yo);
     const t = ahora();
     // Latido: este celular sigue conectado (se escribe como máximo cada 8 s por jugador)
     await c.env.DB.prepare('UPDATE ro_juego_jugadores SET visto_at = ?, activo = 1 WHERE sala_id = ? AND socio_id = ? AND (visto_at IS NULL OR visto_at < ?)').bind(t, s.id, yo.id, t - 8000).run();
@@ -147,12 +159,12 @@ export function routes(r) {
   r.get('/api/juegos/salas/:id/vivo', `tenant:${MOD}`, async (c) => {
     if (c.req.headers.get('upgrade') !== 'websocket') throw new HttpError(426, 'Se espera un WebSocket');
     if (!c.env.SALAS) throw new HttpError(503, 'Juegos en vivo no disponibles');
-    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
+    const yo = await jugadorDeSesion(c), s = await salaOr404(c, c.params.id, yo);
     return conectar(c.env, s.id, c.req);
   });
 
   r.post('/api/juegos/salas/:id/iniciar', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo), m = JUEGOS[s.juego];
+    const yo = await jugadorDeSesion(c), s = await salaOr404(c, c.params.id, yo), m = JUEGOS[s.juego];
     if (s.anfitrion_id !== yo.id) throw new HttpError(403, 'Solo quien creó la sala la empieza');
     if (s.estado !== 'espera') throw new HttpError(409, 'La partida ya empezó');
     const t = ahora(), jug = (await jugadoresDe(c, s.id)).filter((x) => x.rol === 'jugador' && x.activo && (x.id === yo.id || (x.visto_at || x.entro_at || 0) > t - 60000));
@@ -166,7 +178,7 @@ export function routes(r) {
   });
 
   r.post('/api/juegos/salas/:id/accion', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), b = await readJson(c.req);
+    const yo = await jugadorDeSesion(c), b = await readJson(c.req);
     for (let intento = 0; intento < 4; intento++) {
       const s = await salaOr404(c, c.params.id, yo), m = JUEGOS[s.juego];
       if (s.estado !== 'jugando' || !s.datos) throw new HttpError(409, s.estado === 'espera' ? 'La partida aún no empieza' : 'La partida terminó');
@@ -180,7 +192,7 @@ export function routes(r) {
   });
 
   r.post('/api/juegos/salas/:id/salir', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
+    const yo = await jugadorDeSesion(c), s = await salaOr404(c, c.params.id, yo);
     if (s.estado === 'espera') {
       if (s.anfitrion_id === yo.id) await c.env.DB.prepare("UPDATE ro_juego_salas SET estado = 'terminada', version = version + 1, updated_at = ? WHERE id = ?").bind(ahora(), s.id).run();
       else await c.env.DB.batch([c.env.DB.prepare('DELETE FROM ro_juego_jugadores WHERE sala_id = ? AND socio_id = ?').bind(s.id, yo.id), c.env.DB.prepare('UPDATE ro_juego_salas SET version = version + 1, updated_at = ? WHERE id = ?').bind(ahora(), s.id)]);
@@ -190,7 +202,7 @@ export function routes(r) {
   });
 
   r.post('/api/juegos/salas/:id/cerrar', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
+    const yo = await jugadorDeSesion(c), s = await salaOr404(c, c.params.id, yo);
     if (s.anfitrion_id !== yo.id && !(s.business_id === c.businessId && ['owner', 'admin'].includes(c.role))) throw new HttpError(403, 'Solo quien creó la sala la cierra');
     await c.env.DB.prepare("UPDATE ro_juego_salas SET estado = 'terminada', version = version + 1, updated_at = ? WHERE id = ?").bind(ahora(), s.id).run();
     avisar(c, s.id);
@@ -199,7 +211,7 @@ export function routes(r) {
 
   // A quién se puede invitar: socios con cuenta de mi club y de los clubes de mi distrito (mismo programa)
   r.get('/api/juegos/salas/:id/invitables', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
+    const yo = await jugadorDeSesion(c), s = await salaOr404(c, c.params.id, yo);
     const d = await distritoDe(c.env, s.business_id), q = String(c.url.searchParams.get('q') || '').trim().slice(0, 60);
     const rows = await all(c.env, `SELECT so.id, so.nombre, so.business_id, b.name club, COALESCE(k.programa, 'rotaract') programa,
         EXISTS (SELECT 1 FROM ro_juego_invitaciones i WHERE i.sala_id = ? AND i.socio_id = so.id) invitado,
@@ -211,7 +223,7 @@ export function routes(r) {
   });
 
   r.post('/api/juegos/salas/:id/invitar', `tenant:${MOD}`, async (c) => {
-    const yo = await socioDeSesionOError(c), s = await salaOr404(c, c.params.id, yo);
+    const yo = await jugadorDeSesion(c), s = await salaOr404(c, c.params.id, yo);
     if (s.estado === 'terminada') throw new HttpError(409, 'La partida terminó');
     const ids = [...new Set(((await readJson(c.req)).socios || []).map(Number).filter(Boolean))].slice(0, 30);
     if (!ids.length) throw new HttpError(400, 'Elige a quién invitar');

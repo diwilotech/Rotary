@@ -353,8 +353,7 @@ export default async function ({ check, newBusiness, newMember }) {
   const cat = (await A.app('/api/juegos/catalogo')).data.rows;
   const sj = (await A.app('/api/juegos/salas', { method: 'POST', body: { juego: 'tictactoe' } })).data;
   const un = await staff.app('/api/juegos/unirse', { method: 'POST', body: { codigo: sj.sala.codigo } });
-  const unB = await B.app('/api/juegos/unirse', { method: 'POST', body: { codigo: sj.sala.codigo } });
-  check('Juegos: 9 juegos; sala con código; se une otro socio; otro club no entra', cat.length === 9 && sj.sala.codigo.length === 4 && un.status === 200 && un.data.rol === 'jugador' && unB.status === 404, `${un.status} ${unB.status}`);
+  check('Juegos: 9 juegos; sala con código; se une otro socio', cat.length === 9 && sj.sala.codigo.length === 4 && un.status === 200 && un.data.rol === 'jugador', `${un.status}`);
   check('Juegos: solo quien creó la sala la empieza', (await staff.app(`/api/juegos/salas/${sj.sala.id}/iniciar`, { method: 'POST', body: {} })).status === 403);
   const ini = (await A.app(`/api/juegos/salas/${sj.sala.id}/iniciar`, { method: 'POST', body: {} })).data;
   const turno = ini.juego.turno, yoA = ini.yo, otroCli = turno === yoA ? staff : A, mioCli = turno === yoA ? A : staff;
@@ -395,7 +394,7 @@ export default async function ({ check, newBusiness, newMember }) {
   check('Finanzas: un club de otro distrito no la ve ni la paga', !(await B.app('/api/cajas/proyectado')).data.rubros.find((r) => r.categoria === 'Obligaciones RI y Distrito').valor_distrito && (await B.app(`/api/cajas/distrital/${qd.data.id}/pagar`, { method: 'POST', body: { monto: 1000 } })).status === 404);
   const pg = await A.app('/api/cajas/rubros/pagar', { method: 'POST', body: { categoria: 'Obligaciones RI y Distrito', monto: ob.total } });
   const cq = (await D.app('/api/distrito/cuotas')).data.rows.find((q) => q.id === qd.data.id)?.clubes.find((x) => x.club_id === A.id);
-  check('Finanzas: el club la paga (egreso de la caja menor) y el distrito lo ve', pg.status === 201 && cq?.estado === 'pagada' && (await A.app('/api/cajas/proyectado')).data.rubros.find((r) => r.categoria === 'Obligaciones RI y Distrito').cuotas_distritales.find((o) => o.id === qd.data.id)?.estado === 'pagada', JSON.stringify(cq));
+  check('Finanzas: el club la paga (egreso de la caja menor) y el distrito lo ve', pg.status === 201 && cq?.estado === 'pagada' && (await A.app('/api/cajas/proyectado')).data.rubros.find((r) => r.categoria === 'Obligaciones RI y Distrito').cuotas_distritales.find((o) => o.id === qd.data.id)?.estado === 'pagada', JSON.stringify([cq, pg.status, pg.data, ob]));
   check('Distrito: no se borra una cuota que ya pagaron (409)', (await D.app(`/api/distrito/cuotas/${qd.data.id}`, { method: 'DELETE' })).status === 409);
   const rz = (await A.app('/api/cajas/resumen')).data;
   check('Finanzas: los 12 meses del año rotario por caja', rz.cajas[0].meses.length === 12 && rz.cajas[0].meses[0].mes.endsWith('-07'));
@@ -787,7 +786,7 @@ export default async function ({ check, newBusiness, newMember }) {
   await C.app(`/api/juegos/salas/${salaCompartidaC.sala.id}/cerrar`, { method: 'POST', body: {} });
   const si = (await A.app('/api/juegos/salas', { method: 'POST', body: { juego: 'probable' } })).data;
   const inv = (await A.app(`/api/juegos/salas/${si.sala.id}/invitables?q=${encodeURIComponent('Invitado')}`)).data.rows.concat((await A.app(`/api/juegos/salas/${si.sala.id}/invitables?q=Berta`)).data.rows);
-  const carlos = inv.find((p) => p.nombre === 'Carlos Invitado' && p.business_id === C.id), berta = (await B.app('/api/socios/socios')).data.rows.find((p) => p.nombre === 'Berta Lejana');
+  const carlos = inv.find((p) => p.nombre === 'Carlos Invitado' && p.business_id === C.id), berta = (await B.app('/api/socios/socios')).data.rows.find((p) => p.nombre === 'Berta Lejana' || (p.email || '').toLowerCase() === B.mail.toLowerCase());
   const invB = await A.app(`/api/juegos/salas/${si.sala.id}/invitar`, { method: 'POST', body: { socios: [berta.id] } });
   const invC = await A.app(`/api/juegos/salas/${si.sala.id}/invitar`, { method: 'POST', body: { socios: [carlos?.id] } });
   const bAntes = (await B.app(`/api/juegos/salas/${si.sala.id}`)).status;
@@ -802,6 +801,12 @@ export default async function ({ check, newBusiness, newMember }) {
   check('Juegos entre clubes: entra con el código desde su club, todos lo ven con su club y la sala dice de qué club es', entraC.status === 200 && vA.jugadores.some((p) => p.id === carlos.id && p.club?.startsWith('RTC ')) && vC.sala.club?.startsWith('RTC ') && vC.yo === carlos.id
     && (await C.app('/api/notificaciones')).data.rows.find((n) => n.id === nJ.id)?.leida, JSON.stringify([entraC.status, ab.status, vC.sala]));
   check('Juegos entre clubes: C (invitado) no cierra la sala de A (403)', (await C.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} })).status === 403);
+  { // Todo el que tenga acceso a la app juega: sin ficha en su club, se le crea una (invitado, sin cuota) al entrar con el código
+    const sinFicha = await newMember(B.id, 'staff'), sl = (await A.app('/api/juegos/salas', { method: 'POST', body: { juego: 'probable' } })).data;
+    const en = await sinFicha.app('/api/juegos/unirse', { method: 'POST', body: { codigo: sl.sala.codigo } });
+    const ficha = (await B.app('/api/socios/socios')).data.rows.find((p) => p.id === en.data?.yo);
+    check('Juegos: alguien con acceso y sin ficha entra con el código; su ficha queda como invitado sin cuota', en.status === 200 && ficha?.tipo_membresia === 'voluntario_invitado' && !ficha.paga_cuota, JSON.stringify([en.status, en.data?.error, ficha]));
+    await A.app(`/api/juegos/salas/${sl.sala.id}/cerrar`, { method: 'POST', body: {} }); }
   await A.app(`/api/juegos/salas/${si.sala.id}/cerrar`, { method: 'POST', body: {} });
 
   { const socioA = await newMember(A.id, 'staff');   // un socio sin cargo (el `staff` de arriba ya pasó a la junta)
