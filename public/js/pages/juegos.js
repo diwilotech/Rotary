@@ -145,7 +145,7 @@ DW.ready.then(async (me) => {
     let cuerpo;
     if (s.sala.estado === 'espera') {
       const n = k.njug, ok = n >= g.min && n <= g.max;
-      cuerpo = `<div class="jg-carta"><div class="small">Código de la sala</div><div class="jg-codigo my-2">${esc(s.sala.codigo)}</div><div class="small text-body-secondary">Compártelo con socios de clubes de tu distrito; entran desde Juegos con este código.</div>
+      cuerpo = `<div class="jg-carta"><div class="small">Código de la sala</div><div class="jg-codigo my-2">${esc(s.sala.codigo)}</div><div class="small text-body-secondary">Compártelo con socios de cualquier club (de tu distrito o de otro): entran desde Juegos con este código.</div>
           <div class="d-flex flex-wrap gap-2 justify-content-center mt-2"><button class="btn btn-sm btn-primary" data-compartir><i class="bi bi-share me-1"></i>Compartir código</button></div>
           ${s.sala.club ? `<div class="small mt-2"><i class="bi bi-arrow-left-right me-1"></i>Juegas como invitado en la sala de <b>${esc(s.sala.club)}</b></div>` : ''}</div>
         <div class="dw-card mb-3"><div class="ro-h mt-0">En la sala (${n} de ${g.min === g.max ? g.min : `${g.min} a ${g.max}`})</div>${jug}</div>
@@ -254,7 +254,7 @@ DW.ready.then(async (me) => {
       try { await navigator.clipboard.writeText(texto); toast('Código e invitación copiados'); return; }
       catch (_) { /* ofrecer una copia manual si el navegador bloquea el portapapeles */ }
     }
-    prompt('Copia el código y compártelo con socios de tu distrito:', `${codigo}\n${url}`);
+    prompt('Copia el código y compártelo con socios de cualquier club:', `${codigo}\n${url}`);
   }
 
   document.addEventListener('click', async (e) => {
