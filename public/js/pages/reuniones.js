@@ -360,7 +360,7 @@ DW.ready.then(async (me) => {
     const kp = view.querySelector('[data-lkpis]');
     if (kp) { const sa = hechas.filter(sinActa).length, sl = hechas.filter(sinLista).length;
       C.kpis(kp, [[`${nombre} hechas`, C.num(hechas.length), `de ${C.num(lista.length)} en el año`, 'bi-check2-circle', { activo: !!hechas.length }],
-        ['Socios por reunión', prom ?? '—', faltas ? `${C.num(faltas)} faltas registradas` : 'Promedio con lista', 'bi-people', { activo: prom != null }],
+        ['Asistencia', prom ?? '—', faltas ? `Socios por reunión · ${C.num(faltas)} faltas` : 'Socios por reunión (promedio)', 'bi-people', { activo: prom != null }],
         ['Sin acta', C.num(sa), sa ? 'Hechas sin acta' : 'Todas con acta', 'bi-journal-x', { tono: sa ? 'aviso' : 'ok', activo: !!hechas.length }],
         ['Sin lista', C.num(sl), sl ? 'Sin asistencia tomada' : 'Todas con asistencia', 'bi-person-x', { tono: sl ? 'aviso' : 'ok', activo: !!hechas.length }]]); }
   }
