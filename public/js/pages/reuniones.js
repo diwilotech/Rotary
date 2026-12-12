@@ -309,30 +309,19 @@ DW.ready.then(async (me) => {
     el.addEventListener('hide.bs.modal', () => { guardar().catch(() => {}); cargar(); }, { once: true });
   }
 
-  document.head.insertAdjacentHTML('beforeend', `<style>.ro-asis{display:inline-flex;align-items:center;gap:5px;padding:2px 8px 2px 2px;border-radius:999px;background:rgba(var(--dw-p-rgb),.08);font-size:.8rem}.ro-lkpis{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin-top:12px}
-    .ro-lk{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:rgba(var(--dw-p-rgb),.06)}.ro-lk i{grid-row:span 2;font-size:1.3rem;color:var(--dw-p)}.ro-lk b{font-size:1.35rem;line-height:1}.ro-lk span{font-size:.75rem;color:var(--bs-secondary-color)}
-    .ro-lk.mal{background:rgba(255,193,7,.12)}.ro-lk.mal i{color:#d97706}
+  document.head.insertAdjacentHTML('beforeend', `<style>.ro-asis{display:inline-flex;align-items:center;gap:5px;padding:2px 8px 2px 2px;border-radius:999px;background:rgba(var(--dw-p-rgb),.08);font-size:.8rem}
+
     .ro-ltit{font-weight:600;color:var(--bs-body-color);text-decoration:none}.ro-ltit:hover{color:var(--dw-p)}.ro-llug{color:var(--bs-secondary-color);text-decoration:none}.ro-llug:hover{text-decoration:underline}</style>`);
   /* ---------- Listas del año rotario (julio a junio): reuniones y eventos ---------- */
   const barra = () => `<div class="d-flex flex-wrap gap-2 mb-3 ro-acc">${[['calendario', 'Calendario', 'bi-calendar3'], ['reunion', 'Reuniones del año', 'bi-people'], ['evento', 'Eventos del año', 'bi-stars'], ['obra', 'Obras del año', 'bi-hammer']].map(([k, l, ic]) => `<button type="button" class="btn btn-sm rounded-pill ${vista === k ? 'btn-primary' : 'btn-light'}" data-vista="${k}"><i class="bi ${ic} me-1"></i>${l}</button>`).join('')}</div>`;
-  const graficoLineas = (datos, series, titulo, ancho) => {
-    const w = Math.max(320, Math.round(ancho)), h = 230, left = 38, right = 10, top = 12, bottom = 32, plotW = w - left - right, plotH = h - top - bottom;
-    const max = Math.max(1, ...datos.flatMap((r) => series.map((s) => Number(r[s.key]) || 0)));
-    const ticks = [...new Set([0, Math.round(max / 2), max])];
-    const x = (i) => left + (datos.length > 1 ? i * plotW / (datos.length - 1) : plotW / 2);
-    const y = (v) => top + plotH - (Number(v) || 0) * plotH / max;
-    const grid = ticks.map((v) => `<g><line x1="${left}" y1="${y(v)}" x2="${w - right}" y2="${y(v)}" stroke="var(--bs-border-color)" stroke-opacity=".65"/><text x="${left - 8}" y="${y(v) + 4}" fill="var(--bs-secondary-color)" font-size="11" text-anchor="end">${v}</text></g>`).join('');
-    const meses = datos.map((r, i) => `<text x="${x(i)}" y="${h - 5}" fill="var(--bs-secondary-color)" font-size="11" text-anchor="middle">${esc(r.label)}</text>`).join('');
-    const lineas = series.map((s) => {
-      const points = datos.map((r, i) => `${x(i)},${y(r[s.key])}`).join(' ');
-      const dots = datos.map((r, i) => `<circle cx="${x(i)}" cy="${y(r[s.key])}" r="3.5" fill="${s.color}"><title>${esc(r.nombre)} · ${esc(s.label)}: ${esc(C.num(r[s.key] || 0))}</title></circle>`).join('');
-      return `<polyline points="${points}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>${dots}`;
-    }).join('');
-    return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(titulo)}" style="display:block;width:100%;height:auto"><title>${esc(titulo)}</title>${grid}${meses}${lineas}</svg>
-      <div class="dw-legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.label)}</span>`).join('')}</div>`;
+  // Gráficas con el kit común (DwViz.linea: Chart.js con el tema, puntero y valores; se adapta sola al ancho)
+  let vizP = null;
+  const kit = () => vizP || (vizP = window.DwViz ? Promise.resolve() : new Promise((ok) => { const j = document.createElement('script'); j.src = '/m/dwviz.js'; j.onload = j.onerror = () => ok(); document.head.appendChild(j); }));
+  const colorReal = (c) => (String(c).startsWith('var(') ? getComputedStyle(document.documentElement).getPropertyValue(c.slice(4, -1)).trim() || '#2563eb' : c);
+  const graficoLineas = async (host, datos, series) => {
+    await kit(); if (!window.DwViz || !host.isConnected) return;
+    window.DwViz.linea(host, { etiquetas: datos.map((r) => r.label), series: series.map((x) => ({ nombre: x.label, datos: datos.map((r) => Number(r[x.key]) || 0), color: colorReal(x.color) })), fmt: (n) => C.num(n), area: false });
   };
-  let redibujarGraficos = () => {};
-  window.addEventListener('resize', () => { if (vista !== 'calendario') redibujarGraficos(); });
   function pintarLista() {
     const pas = (x) => x.fecha < hoy && x.estado !== 'cancelada';
     const sinActa = (x) => pas(x) && !x.tiene_acta, sinLista = (x) => pas(x) && !x.tiene_asistencia;
@@ -358,28 +347,22 @@ DW.ready.then(async (me) => {
       { label: 'Externos', cls: 'text-end', html: (x) => x.invitados || '<span class="text-body-secondary">—</span>' }, { label: 'Acta', html: ACT }];
     const porMes = mesesRotarios.filter((x) => x.rows.length);
     const grupos = porMes.map((x) => `<section class="dw-card mb-3"><div class="d-flex align-items-center gap-2 mb-2"><h3 class="h6 mb-0 flex-grow-1">${x.nombre}</h3><span class="badge rounded-pill text-bg-light">${x.rows.length}</span></div>${window.App.table(columnas, x.rows)}</section>`).join('');
-    const kpis = lista.length ? `<div class="ro-lkpis mb-3">${[
-      [hechas.length, `${nombre.toLowerCase()} hechas`, 'bi-check2-circle', ''],
-      [prom ?? '—', 'socios por reunión (promedio)', 'bi-people', ''],
-      [faltas, 'faltas registradas', 'bi-person-x-fill', faltas ? 'mal' : ''],
-      [hechas.filter(sinActa).length, 'sin acta', 'bi-journal-x', hechas.filter(sinActa).length ? 'mal' : ''],
-      [hechas.filter(sinLista).length, 'sin lista de asistencia', 'bi-person-x', hechas.filter(sinLista).length ? 'mal' : '']]
-      .map(([v, l, ic, k]) => `<div class="ro-lk ${k}"><i class="bi ${ic}"></i><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : '';
+    const kpis = lista.length ? '<div class="dw-grid dw-grid--kpi mt-3" data-lkpis></div>' : '';
     const grafico = listaAnual.length ? `<div class="row g-3 mb-3"><div class="col-lg-7"><div class="dw-card h-100"><div class="ro-h mt-0">Actividades realizadas</div><div class="small text-body-secondary mb-2">Cantidad mensual · escala propia</div><div data-linea-actividades></div></div></div>
       <div class="col-lg-5"><div class="dw-card h-100"><div class="ro-h mt-0">Asistencia</div><div class="small text-body-secondary mb-2">Personas registradas · escala propia</div><div data-linea-asistencia></div></div></div></div>` : '';
     view.innerHTML = `${barra()}<div class="dw-card mb-3"><div class="d-flex align-items-center gap-2"><b class="flex-grow-1">${nombre} del año rotario ${anio}-${anio + 1}</b>
         <div class="btn-group btn-group-sm"><button class="btn btn-light" data-ay="-1" aria-label="Año anterior"><i class="bi bi-chevron-left"></i></button><button class="btn btn-light" data-ay="1" aria-label="Año siguiente"><i class="bi bi-chevron-right"></i></button></div></div>
       ${kpis}</div>${grafico}${lista.length ? grupos : window.App.empty(ICO[vista] || 'bi-people', `No hay ${{ evento: 'eventos', obra: 'obras' }[vista] || 'reuniones'} en este año rotario.`)}`;
-    redibujarGraficos = () => {
-      const actividades = view.querySelector('[data-linea-actividades]'), asistencia = view.querySelector('[data-linea-asistencia]');
-      if (actividades) actividades.innerHTML = graficoLineas(actividadPorMes, [
-        { key: 'reuniones', label: 'Reuniones', color: COLOR.reunion }, { key: 'eventos', label: 'Eventos', color: COLOR.evento }, { key: 'obras', label: 'Obras', color: COLOR.obra },
-      ], 'Reuniones, eventos y obras realizadas por mes', actividades.clientWidth);
-      if (asistencia) asistencia.innerHTML = graficoLineas(actividadPorMes, [
-        { key: 'presentes', label: 'Asistieron', color: '#15803D' }, { key: 'ausentes', label: 'Faltas', color: '#DC2626' },
-      ], 'Asistencia y faltas por mes', asistencia.clientWidth);
-    };
-    redibujarGraficos();
+    const actividades = view.querySelector('[data-linea-actividades]'), asistencia = view.querySelector('[data-linea-asistencia]');
+    if (actividades) graficoLineas(actividades, actividadPorMes, [
+      { key: 'reuniones', label: 'Reuniones', color: COLOR.reunion }, { key: 'eventos', label: 'Eventos', color: COLOR.evento }, { key: 'obras', label: 'Obras', color: COLOR.obra }]);
+    if (asistencia) graficoLineas(asistencia, actividadPorMes, [{ key: 'presentes', label: 'Asistieron', color: '#15803D' }, { key: 'ausentes', label: 'Faltas', color: '#DC2626' }]);
+    const kp = view.querySelector('[data-lkpis]');
+    if (kp) { const sa = hechas.filter(sinActa).length, sl = hechas.filter(sinLista).length;
+      C.kpis(kp, [[`${nombre} hechas`, C.num(hechas.length), `de ${C.num(lista.length)} en el año`, 'bi-check2-circle', { activo: !!hechas.length }],
+        ['Socios por reunión', prom ?? '—', faltas ? `${C.num(faltas)} faltas registradas` : 'Promedio con lista', 'bi-people', { activo: prom != null }],
+        ['Sin acta', C.num(sa), sa ? 'Hechas sin acta' : 'Todas con acta', 'bi-journal-x', { tono: sa ? 'aviso' : 'ok', activo: !!hechas.length }],
+        ['Sin lista', C.num(sl), sl ? 'Sin asistencia tomada' : 'Todas con asistencia', 'bi-person-x', { tono: sl ? 'aviso' : 'ok', activo: !!hechas.length }]]); }
   }
 
   // Columna derecha: cómo va el mes (cuántas reuniones, eventos y obras; asistencia) y las que ya pasaron sin acta
